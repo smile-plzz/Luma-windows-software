@@ -336,6 +336,11 @@ try {
     Switch-More 'Details'
     (Wait-Pattern 'Add to album…' 'Invoke').Invoke()
     (Wait-Pattern 'Add' 'Invoke').Invoke()
+    Wait-Control '1 item added to Smoke album.' | Out-Null
+    (Find-Id 'MessageAction').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Control 'Smoke album (0)' | Out-Null
+    (Wait-Pattern 'Add to album…' 'Invoke').Invoke()
+    (Wait-Pattern 'Add' 'Invoke').Invoke()
     Start-Sleep -Seconds 1
     (Wait-Pattern 'Smoke album (1)' 'SelectionItem').Select()
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
@@ -371,7 +376,7 @@ try {
     Start-Sleep -Seconds 1
     Open-SettingsTab 'Storage'
     (Wait-Pattern 'Repair missing previews' 'Invoke').Invoke()
-    Wait-Control 'Repair finished: 260 / 260 previews saved. Remaining gaps may need a connected source, supported codec or more space.' | Out-Null
+    Wait-Control '260 of 260 previews ready.' | Out-Null
     Open-SettingsTab 'Storage'
     $coverage=Wait-FullCoverage 'Offline coverage is incomplete.'
     $coverage | Set-Content artifacts/qa/offline-coverage.txt
@@ -454,19 +459,19 @@ try {
     Write-SmokeStep "Dark theme captured; testing Refresh, Repair, Rebuild"
     # Management is discoverable and works through actual native controls.
     Invoke-More 'Refresh all connected sources'
-    Wait-Control 'Scan complete: 260 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
+    Wait-Control 'Refreshed. Nothing new.' | Out-Null
     Open-SettingsTab 'Storage'
     (Wait-Pattern 'Repair missing previews' 'Invoke').Invoke()
-    Wait-Control 'Repair finished: 260 / 260 previews saved. Remaining gaps may need a connected source, supported codec or more space.' | Out-Null
+    Wait-Control '260 of 260 previews ready.' | Out-Null
     Open-SettingsTab 'Storage'
     (Wait-Pattern 'Rebuild previews' 'Invoke').Invoke()
     (Wait-Pattern 'Rebuild' 'Invoke').Invoke()
-    Wait-Control 'Rebuilt 260 of 260 previews. Offline, unsupported or capacity-limited previews were preserved.' | Out-Null
+    Wait-Control '260 of 260 previews rebuilt.' | Out-Null
     Close-Page
     # Non-everyday media is visible by default and the opt-in filter is removable.
     [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'visible-raw.dng'),[byte[]](1,2,3,4))
     Invoke-More 'Refresh all connected sources'
-    Wait-Control 'Scan complete: 261 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
+    Wait-Control 'Refreshed. 1 item added.' | Out-Null
     Wait-Control 'visible-raw.dng' | Out-Null
     Invoke-Control 'Filters'
     (Wait-Pattern 'Everyday formats only' 'Toggle').Toggle()
@@ -508,8 +513,8 @@ try {
     Invoke-Control 'Copy'
     $clipboardVerified = $false
     for ($cw = 0; $cw -lt 20; $cw++) {
-        if (Find-Control '2 file(s) ready to copy. Paste into a destination folder.') { $clipboardVerified = $true; break }
-        if ($env:CI -ne 'true' -and (Find-Control 'Windows clipboard is currently unavailable or locked by another application (or the Windows lock screen). Unlock Windows or use Copy to folder / Move to folder instead.')) {
+        if (Find-Control '2 files copied. Paste them in a folder.') { $clipboardVerified = $true; break }
+        if ($env:CI -ne 'true' -and (Find-Control 'Another app is using the clipboard. Try again, or use Copy to folder.')) {
             Write-SmokeStep "Notice: Windows clipboard locked in local unattended session; continuing UIA flow"
             break
         }
@@ -588,6 +593,14 @@ try {
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/exclusions.png')
     Restore-Rule 'Restore Folder:'
     Wait-Control '261 items' | Out-Null
+    # The same exclusion can be taken back from its message.
+    $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('fixture007')
+    Wait-Control 'Remove filter: Search: fixture007' | Out-Null
+    Invoke-ExclusionAction 'fixture007.bmp' 'Exclude this folder…' 'Exclude selected folder…'
+    (Wait-Pattern 'Exclude' 'Invoke').Invoke()
+    Wait-Control 'Trips excluded.' | Out-Null
+    (Find-Id 'MessageAction').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Control 'fixture007.bmp' | Out-Null
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('visible-raw')
     Wait-Control 'Remove filter: Search: visible-raw' | Out-Null
     Invoke-ExclusionAction 'visible-raw.dng' 'Exclude this file type…' 'Exclude selected file type…'
@@ -596,7 +609,7 @@ try {
     Reset-View
     Wait-Control '260 items' | Out-Null
     Invoke-More 'Refresh all connected sources'
-    Wait-Control 'Scan complete: 260 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
+    Wait-Control 'Refreshed. Nothing new.' | Out-Null
     Open-Exclusions; Restore-Rule 'Restore File type:'
     Wait-Control '261 items' | Out-Null
     Invoke-ExclusionAction 'fixture000.bmp' 'Exclude this source…' 'Exclude selected source…'
@@ -733,7 +746,7 @@ public static class ContrastTheme {
     (Wait-Pattern 'Remove from Luma' 'Invoke').Invoke()
     Wait-Control 'Remove source from Luma?' | Out-Null
     (Find-Id 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Control 'Source removed from Luma. Originals are untouched. Storage cleanup can remove its unused previews.' | Out-Null
+    Wait-Control 'Removed from Luma. Your files are untouched.' | Out-Null
     Close-Page
     Wait-Control 'A little room for memories' | Out-Null
     if (!(Test-Path (Join-Path $fixtureRoot 'fixture000.bmp'))) { throw 'Source removal changed an original file.' }

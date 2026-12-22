@@ -94,18 +94,18 @@ public sealed partial class MainWindow
     {
         if (SelectedSource is not string src || contextFolder is null) return;
         var root = resolver.ResolveRoot(src);
-        if (root is null) { Notify("This drive is offline. Reconnect it to open in Explorer.", true); return; }
+        if (root is null) { Notify("This drive is not connected. Reconnect it, then try again.", true); return; }
         var full = SourcePaths.Combine(root, contextFolder.RelativePath);
-        if (Directory.Exists(full)) ShellFiles.OpenInDefaultApp(full);
-        else Notify("Folder not found on disk. Refresh source to reconcile.", true);
+        if (Directory.Exists(full)) ShellFiles.OpenFolder(full);
+        else Notify("This folder was moved or deleted outside Luma. Refresh to update the library.", true, new("Refresh", () => Guard(() => RefreshSources(src), true)));
     }
 
     private async void ExcludeSelectedFolder(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
         if (SelectedSource is not string src || contextFolder is null) return;
         if (!await Confirm("Exclude folder?", $"Hide '{contextFolder.RelativePath}' and its subfolders from Luma?", "Exclude")) return;
-        await Task.Run(() => catalog.SetExclusionAsync(new LibraryExclusion("folder", src, contextFolder.RelativePath), true));
-        await Refresh();
-        Notify($"Excluded folder '{contextFolder.Name}'. Restore anytime in Manage exclusions.");
+        var rule = new LibraryExclusion("folder", src, contextFolder.RelativePath);
+        await ApplyExclusion(rule, true);
+        NotifyUndo($"{contextFolder.Name} excluded.", () => ApplyExclusion(rule, false));
     }, true);
 }

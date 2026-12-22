@@ -302,32 +302,4 @@ public sealed partial class MainWindow
     private static string MonthOf(MediaCard card) => card.Date.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
 
     private async void ScrubberMonthInvoked(object? sender, MonthBucket month) => await Guard(() => JumpToMonth(month));
-
-    // ---- Toasts --------------------------------------------------------------------------
-
-    private void ShowToast(string text)
-    {
-        ToastText.Text = text;
-        Toast.Margin = new Thickness(16, 0, 16, MapOverlay.Visibility == Visibility.Visible ? 112 : 72);
-        if (Toast.Visibility != Visibility.Visible)
-        {
-            Toast.Visibility = Visibility.Visible;
-            AnimatePanelEntrance(Toast, 0f, 12f, 160);
-        }
-        // Longer messages stay longer: about 60 ms per character, between 4 and 10 seconds.
-        toastTimer.Stop();
-        toastTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(text.Length * 60, 4000, 10000));
-        toastTimer.Start();
-        (FrameworkElementAutomationPeer.FromElement(ToastText) ?? FrameworkElementAutomationPeer.CreatePeerForElement(ToastText))
-            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
-    }
-
-    private void HideToast()
-    {
-        toastTimer.Stop();
-        Toast.Visibility = Visibility.Collapsed;
-    }
-
-    private void ToastPointerEntered(object sender, PointerRoutedEventArgs e) => toastTimer.Stop();
-    private void ToastPointerExited(object sender, PointerRoutedEventArgs e) => toastTimer.Start();
 }

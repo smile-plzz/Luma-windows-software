@@ -287,14 +287,7 @@ public sealed partial class MainWindow
     private async void CardQuickFavoriteClick(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: MediaCard card }) return;
-        await Guard(async () =>
-        {
-            var fav = !card.Item.Favorite;
-            await catalog.AnnotateAsync(card.Item.Media, fav, card.Item.Tags);
-            InvalidateMapCache(resetBackfillCheck: false);
-            card.UpdateItem(card.Item with { Favorite = fav });
-            Notify(fav ? $"Added {card.Name} to Favorites." : $"Removed {card.Name} from Favorites.");
-        });
+        await Guard(() => SetFavorite([card], !card.Item.Favorite));
     }
 
     private void CardStackBadgeClick(object sender, RoutedEventArgs e)
@@ -329,7 +322,6 @@ public sealed partial class MainWindow
                 };
                 cards.Insert(insertPos++, childCard);
             }
-            Notify($"Expanded stack of {coverCard.StackItems.Count} items.");
         }
         else
         {
@@ -348,7 +340,6 @@ public sealed partial class MainWindow
                     cards.RemoveAt(i);
                 }
             }
-            Notify($"Collapsed stack of {coverCard.StackItems.Count} items.");
         }
 
         _ = Guard(() => Relayout(coverCard, inset));
@@ -635,7 +626,7 @@ public sealed partial class MainWindow
                 else if (!exhausted) await LoadMore();
                 else await LoadEarlier();
             }
-            if (generation != queryCancellation || scanCancellation.IsCancellationRequested) { Notify("Full-result selection cancelled. No files were changed."); return; }
+            if (generation != queryCancellation || scanCancellation.IsCancellationRequested) { Notify("Selecting stopped."); return; }
             SelectLoaded(sender, e);
         }
         finally { CancelButton.Visibility = Visibility.Collapsed; }

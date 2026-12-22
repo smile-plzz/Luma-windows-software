@@ -114,19 +114,22 @@ public sealed partial class MediaCache
     public Task DeleteAlbumAsync(string id, CancellationToken ct = default) => ExecuteAsync(
         "DELETE FROM album_items WHERE album_id=$id; DELETE FROM albums WHERE id=$id", ct, ("$id", id));
 
-    public async Task SetAlbumItemsAsync(string albumId, IEnumerable<CachedMedia> media, bool add, CancellationToken ct = default)
+    /// <summary>Returns only the items whose membership changed, so that the change can be undone exactly.</summary>
+    public async Task<IReadOnlyList<CachedMedia>> SetAlbumItemsAsync(string albumId, IEnumerable<CachedMedia> media, bool add, CancellationToken ct = default)
     {
         await using var db = CreateConnection(); await db.OpenAsync(ct);
         await using var tx = (SqliteTransaction)await db.BeginTransactionAsync(ct);
+        var changed = new List<CachedMedia>();
         foreach (var item in media)
         {
             await using var cmd = db.CreateCommand(); cmd.Transaction = tx;
             cmd.CommandText = add ? "INSERT OR IGNORE INTO album_items SELECT $album,id FROM media_ids WHERE source_id=$source AND relative_path=$path AND EXISTS(SELECT 1 FROM albums WHERE id=$album)" :
                 "DELETE FROM album_items WHERE album_id=$album AND media_id IN(SELECT id FROM media_ids WHERE source_id=$source AND relative_path=$path)";
             cmd.Parameters.AddWithValue("$album", albumId); cmd.Parameters.AddWithValue("$source", item.SourceId); cmd.Parameters.AddWithValue("$path", item.RelativePath);
-            await cmd.ExecuteNonQueryAsync(ct);
+            if (await cmd.ExecuteNonQueryAsync(ct) > 0) changed.Add(item);
         }
         await tx.CommitAsync(ct);
+        return changed;
     }
 
     public Task LabelSourceAsync(string source, string label, CancellationToken ct = default) => ExecuteAsync(

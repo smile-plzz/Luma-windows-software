@@ -91,6 +91,21 @@ internal static class ShellFiles
         }
     }
 
+    public static bool OpenFolder(string path) => Directory.Exists(path) && Explore(Path.GetFullPath(path));
+    public static bool OpenRecycleBin() => Explore("shell:RecycleBinFolder");
+
+    private static bool Explore(string target)
+    {
+        try
+        {
+            var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            start.ArgumentList.Add(target);
+            Process.Start(start);
+            return true;
+        }
+        catch { return false; }
+    }
+
     public static bool OpenInDefaultApp(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
