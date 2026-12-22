@@ -3,6 +3,30 @@
 All notable changes to Luma are documented in this file.
 The format is based on Keep a Changelog. Plain language, no em-dashes.
 
+## [0.9.0] - 2026-12-23
+
+### Added
+- Undo, in the message or with `Ctrl+Z`, for favorites, tags, albums, exclusions and moves.
+- Missing previews are created in the background while Luma is idle.
+- Create a new album while adding photos to one.
+
+### Changed
+- The gallery is one continuous timeline. After jumping to a month, scroll up for later months and down for earlier ones. The month panel lists every year and month.
+- Previews are saved as small JPEGs, about 10 KB each instead of up to 1.2 MB. Existing ones are converted in the background.
+- Previews of deleted, changed or removed files are cleaned up after each refresh. The space limit applies right away.
+- Messages are shorter, appear only when needed, and have one button at most.
+- Right-click and the selection bar show the same actions with the same names, in the same order. The "..." menu is grouped into Refresh and Tools.
+- Luma starts faster with large libraries. The library file is copied and fully checked once a week in the background and before upgrades, not at every start.
+
+### Fixed
+- Files moved or renamed outside Luma lost their favorites, tags and albums at the next refresh.
+- Pictures disappeared from tiles after resizing the window or opening Details.
+- Backups could miss the most recent changes.
+- Opening a folder that no longer exists did nothing.
+
+### Removed
+- Clean unused previews, because it now happens by itself.
+
 ## [0.8.0] - 2026-12-22
 
 ### Changed (v0.8 redesign)

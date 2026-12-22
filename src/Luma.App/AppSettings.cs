@@ -4,7 +4,7 @@ namespace Luma.App;
 
 public sealed class AppSettings
 {
-    public const string Version = "0.8.0";
+    public const string Version = "0.9.0";
     public bool RememberPlace { get; set; } = true;
     public bool WatchFolders { get; set; } = true;
     public bool WelcomeSeen { get; set; }

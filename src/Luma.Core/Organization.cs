@@ -32,9 +32,11 @@ public sealed partial class MediaCache
 {
     public const int CurrentMetadataVersion = 2;
 
+    // Scans add an ID with every new file, so this only runs when some are missing.
+    private const string MissingIdsSql = "INSERT OR IGNORE INTO media_ids SELECT lower(hex(randomblob(16))),source_id,relative_path FROM media;";
+
     private const string OrganizationSchema = """
         CREATE TABLE IF NOT EXISTS media_ids(id TEXT PRIMARY KEY, source_id TEXT NOT NULL, relative_path TEXT NOT NULL, UNIQUE(source_id,relative_path));
-        INSERT OR IGNORE INTO media_ids SELECT lower(hex(randomblob(16))),source_id,relative_path FROM media;
         CREATE TABLE IF NOT EXISTS albums(id TEXT PRIMARY KEY,name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS album_items(album_id TEXT NOT NULL,media_id TEXT NOT NULL,PRIMARY KEY(album_id,media_id));
         CREATE TABLE IF NOT EXISTS metadata(source_id TEXT NOT NULL,relative_path TEXT NOT NULL,length INTEGER NOT NULL,modified_ticks INTEGER NOT NULL,
@@ -347,21 +349,16 @@ public sealed partial class MediaCache
         using var lease = IndexingLease();
         await using var db = CreateConnection(); await db.OpenAsync(ct);
         await using var tx = (SqliteTransaction)await db.BeginTransactionAsync(ct);
+        await FollowAsync(db, tx, [new(old, target)], ct);
         await using var cmd = db.CreateCommand(); cmd.Transaction = tx;
         cmd.CommandText = """
-            INSERT INTO media VALUES($newid,$newpath,$len,$ticks,$kind);
-            UPDATE media_ids SET source_id=$newid,relative_path=$newpath WHERE source_id=$id AND relative_path=$path;
-            UPDATE annotations SET source_id=$newid,relative_path=$newpath WHERE source_id=$id AND relative_path=$path;
-            UPDATE metadata SET source_id=$newid,relative_path=$newpath WHERE source_id=$id AND relative_path=$path;
-            DELETE FROM media WHERE source_id=$id AND relative_path=$path;
             DELETE FROM scan_media WHERE source_id IN($id,$newid);
             DELETE FROM scan_folders WHERE source_id IN($id,$newid);
             DELETE FROM scan_jobs WHERE source_id IN($id,$newid);
             """;
-        cmd.Parameters.AddWithValue("$id",old.SourceId); cmd.Parameters.AddWithValue("$path",old.RelativePath);
-        cmd.Parameters.AddWithValue("$newid",target.SourceId); cmd.Parameters.AddWithValue("$newpath",target.RelativePath);
-        cmd.Parameters.AddWithValue("$len",target.Length); cmd.Parameters.AddWithValue("$ticks",target.ModifiedTicks); cmd.Parameters.AddWithValue("$kind",target.Kind);
+        cmd.Parameters.AddWithValue("$id",old.SourceId); cmd.Parameters.AddWithValue("$newid",target.SourceId);
         await cmd.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct);
+        await NotifyMovedAsync([new(old, target)]);
     }
 
     public static bool VersionMatches(string path, CachedMedia media)

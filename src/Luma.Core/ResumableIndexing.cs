@@ -204,8 +204,11 @@ public sealed partial class MediaCache
         }
         VerifySource();
         var total=checked((int)await Sql("SELECT COUNT(*) FROM scan_media WHERE source_id=$id"));
+        List<MovedMedia> moves;
         await using(var tx=db.BeginTransaction())
         {
+            // First, so a moved file keeps its favorite, tags, albums and dates instead of starting over.
+            moves=await FollowMovedFilesAsync(db,tx,sourceId,ct);
             await Sql("""
                 INSERT INTO media SELECT source_id,relative_path,length,modified_ticks,kind FROM scan_media WHERE source_id=$id
                 ON CONFLICT(source_id,relative_path) DO UPDATE SET length=excluded.length,modified_ticks=excluded.modified_ticks,kind=excluded.kind;
@@ -215,6 +218,7 @@ public sealed partial class MediaCache
                 """.Replace("__ALLOWED__",AllowedMediaSql) + ClearScan,tx,("$root",root),("$seen",DateTime.UtcNow.ToString("O")));
             VerifySource(); await tx.CommitAsync(ct);
         }
+        await NotifyMovedAsync(moves);
         Report("",true); progress?.Report(total); return total;
     }
 }

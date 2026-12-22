@@ -74,14 +74,6 @@ public sealed partial class MediaCache(string databasePath, ISourceResolver? sou
         catch { }
     }
 
-    public async Task CreateBackupAsync(string targetPath, CancellationToken ct = default)
-    {
-        if (!File.Exists(databasePath)) return;
-        await CheckpointAsync(ct);
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetPath))!);
-        File.Copy(databasePath, targetPath, true);
-    }
-
     public async Task<bool> RestoreBackupAsync(string backupPath, CancellationToken ct = default)
     {
         if (!File.Exists(backupPath)) return false;
@@ -124,6 +116,7 @@ public sealed partial class MediaCache(string databasePath, ISourceResolver? sou
         try
         {
             SqliteConnection.ClearAllPools();
+            File.Delete(DamagedMark);
             var backupPath = databasePath + ".bak";
             var walFile = databasePath + "-wal";
             var shmFile = databasePath + "-shm";
@@ -200,18 +193,16 @@ public sealed partial class MediaCache(string databasePath, ISourceResolver? sou
         var fullDbPath = Path.GetFullPath(databasePath);
         Directory.CreateDirectory(Path.GetDirectoryName(fullDbPath)!);
 
-        // Pre-migration backup: if catalog exists, create catalog.db.bak before applying changes
-        if (File.Exists(fullDbPath) && new FileInfo(fullDbPath).Length > 0)
-        {
-            try
-            {
-                File.Copy(fullDbPath, fullDbPath + ".bak", true);
-            }
-            catch { }
-        }
-
+        var existing = File.Exists(fullDbPath) && new FileInfo(fullDbPath).Length > 0;
         await using var db = CreateConnection();
         await db.OpenAsync(ct);
+        // Copying a large catalog takes a while, so it is done before upgrades, not at every start.
+        var outdated = await UserVersionAsync(db, ct) < SchemaVersion;
+        if (existing && outdated && HasRoomForBackup(BackupPath))
+        {
+            try { await CreateBackupAsync(BackupPath, ct); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { }
+        }
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
             PRAGMA journal_mode=WAL;
@@ -231,12 +222,16 @@ public sealed partial class MediaCache(string databasePath, ISourceResolver? sou
         cmd.CommandText = ExclusionSchema; await cmd.ExecuteNonQueryAsync(ct);
         cmd.CommandText = ScanSchema; await cmd.ExecuteNonQueryAsync(ct);
         cmd.CommandText = OrganizationSchema; await cmd.ExecuteNonQueryAsync(ct);
+        cmd.CommandText = "SELECT (SELECT COUNT(*) FROM media)>(SELECT COUNT(*) FROM media_ids)";
+        if (outdated || Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)) != 0) { cmd.CommandText = MissingIdsSql; await cmd.ExecuteNonQueryAsync(ct); }
         await using var migration = db.BeginTransaction();
         cmd.Transaction = migration;
         cmd.CommandText = BrowseDateSchema;
         await cmd.ExecuteNonQueryAsync(ct);
         await EnsureExtendedSchemaAsync(db, migration, ct);
         await EnsureSmartCollectionSchemaAsync(db, migration, ct);
+        cmd.CommandText = $"PRAGMA user_version={SchemaVersion}";
+        await cmd.ExecuteNonQueryAsync(ct);
         await migration.CommitAsync(ct);
 
         // Run passive checkpoint after initialization

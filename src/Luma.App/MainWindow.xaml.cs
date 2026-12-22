@@ -118,7 +118,7 @@ public sealed partial class MainWindow : Window
             {
                 Notify("Low disk space. New previews are paused until at least 500 MB is free.", true);
             }
-            var healthy = await Task.Run(() => catalog.QuickCheckAsync());
+            var healthy = await Task.Run(() => catalog.OpensAsync());
             if (!healthy)
             {
                 UpdateLoadingVeil(detail: "Repairing catalog structure safely from backup…", percent: 35);
@@ -158,6 +158,7 @@ public sealed partial class MainWindow : Window
             }
 
             thumbnails = new(cache, resolver, new WindowsThumbnailGenerator());
+            catalog.Moved = async moves => { foreach (var (from, to) in moves) await cache.MoveAsync(from, to); };
             if (AppSettings.IsSmokeTest)
             {
                 UpdateLoadingVeil(detail: "Preparing smoke test fixtures…", percent: 70);
