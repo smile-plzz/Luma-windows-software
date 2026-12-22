@@ -37,7 +37,7 @@ public sealed partial class WelcomeView : UserControl
         Ring.Visibility = working ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static string Pictures => Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+    private static string Pictures => AppSettings.IsSmokeTest ? Path.Combine(AppSettings.LocalRoot, "Fixture originals") : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
 
     private void Show(int step, string title, string body)
     {

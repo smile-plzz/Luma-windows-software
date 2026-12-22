@@ -266,7 +266,8 @@ public sealed partial class MainWindow
         if (folder is null) return;
         var source = await Task.Run(() => resolver.Register(folder));
         Welcome.ShowLook();
-        await Scan([new(source.Id, source.RootPath, DateTime.UtcNow, true)], reuseExisting: true);
+        try { await Scan([new(source.Id, source.RootPath, DateTime.UtcNow, true)], reuseExisting: true); }
+        finally { Welcome.SetProgress(Status.Text, false); }
     }, true);
 
     private async void WelcomeDrop(object sender, DragEventArgs e)
