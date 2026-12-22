@@ -149,8 +149,13 @@ try {
         Invoke-Control 'Reset'
         Start-Sleep -Milliseconds 400
     }
-    function Invoke-More([string]$Name) {
+    function Open-Submenu([string]$Name) {
+        (Wait-Pattern $Name 'ExpandCollapse').Expand()
+        Start-Sleep -Milliseconds 300
+    }
+    function Invoke-More([string]$Group, [string]$Name) {
         Invoke-Control 'More options'
+        Open-Submenu $Group
         Invoke-Control $Name
         Start-Sleep -Milliseconds 300
     }
@@ -386,7 +391,7 @@ try {
     $fixtureRoot = Join-Path $smokeRoot "Fixture originals"
     if (!(Test-Path $fixtureRoot)) { throw 'Isolated smoke fixture root was not found.' }
     Move-Item $fixtureRoot ($fixtureRoot + ' disconnected')
-    Invoke-More 'Update drive status only'
+    Invoke-More 'Refresh' 'Connection status only'
     Start-Sleep -Seconds 2
     Wait-Control 'fixture000.bmp' | Out-Null
     Wait-Control 'Trips' | Out-Null
@@ -411,7 +416,7 @@ try {
     $beforeReconnect=$gallery.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticalScrollPercent
     Move-Item ($fixtureRoot + ' disconnected') $fixtureRoot
     Copy-Item (Join-Path $fixtureRoot 'fixture000.bmp') (Join-Path $fixtureRoot 'not-indexed-yet.bmp')
-    Invoke-More 'Update drive status only'
+    Invoke-More 'Refresh' 'Connection status only'
     Start-Sleep -Seconds 2
     if ((Get-SelectedNames) -ne 'fixture003.bmp') { throw "Reconnect changed the selection: $(Get-SelectedNames)" }
     $afterReconnect=$gallery.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticalScrollPercent
@@ -458,7 +463,7 @@ try {
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/dark-gallery.png')
     Write-SmokeStep "Dark theme captured; testing Refresh, Repair, Rebuild"
     # Management is discoverable and works through actual native controls.
-    Invoke-More 'Refresh all connected sources'
+    Invoke-More 'Refresh' 'All folders and drives'
     Wait-Control 'Refreshed. Nothing new.' | Out-Null
     Open-SettingsTab 'Storage'
     (Wait-Pattern 'Repair missing previews' 'Invoke').Invoke()
@@ -470,7 +475,7 @@ try {
     Close-Page
     # Non-everyday media is visible by default and the opt-in filter is removable.
     [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'visible-raw.dng'),[byte[]](1,2,3,4))
-    Invoke-More 'Refresh all connected sources'
+    Invoke-More 'Refresh' 'All folders and drives'
     Wait-Control 'Refreshed. 1 item added.' | Out-Null
     Wait-Control 'visible-raw.dng' | Out-Null
     Invoke-Control 'Filters'
@@ -509,7 +514,6 @@ try {
         $pattern.AddToSelection()
     }
     Wait-Control '2 selected' | Out-Null
-    Invoke-Control 'Selection actions'
     Invoke-Control 'Copy'
     $clipboardVerified = $false
     for ($cw = 0; $cw -lt 20; $cw++) {
@@ -541,26 +545,28 @@ try {
     'PASS: exact month counts and boundaries, date scrubber jump, two-file selection mode, Windows file clipboard and all-month reset.' | Set-Content artifacts/qa/months-selection.txt
     'PASS: non-everyday file visible by default, filter counts and removal, Reset reveals files, consolidated navigation.' | Set-Content artifacts/qa/filters-navigation.txt
     # Exclusions use the item context menu; restoration remains reachable from an empty gallery.
-    function Invoke-ExclusionAction([string]$Name, [string]$ContextAction, [string]$ToolbarAction) {
+    function Invoke-ExclusionAction([string]$Name, [string]$Action) {
         Select-Card $Name
-        $item=Wait-Control $Name; $pattern=$null
-        while ($item -and !$item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) {
-            $item=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($item)
-        }
+        $item=Get-Tiles | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
         $item.SetFocus(); Send-Keystroke '+{F10}'
         Start-Sleep -Milliseconds 300
-        if (Find-Control $ContextAction) {
-            (Wait-Pattern $ContextAction 'Invoke').Invoke()
-            return
+        if (Find-Control 'Show in Explorer') {
+            foreach ($entry in 'Open','Show in Explorer','Favorite','Add to album','Tags','Copy','Move','Rename','Delete','More') {
+                if (!(Find-Control $entry)) { throw "Right-click is missing: $entry" }
+            }
+            Open-Submenu 'More'
+            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/photo-menu.png')
+        } elseif ($env:CI -eq 'true') {
+            throw 'Shift+F10 did not open the photo menu.'
+        } else {
+            # Unattended local sessions block Shift+F10; the selection bar offers the same actions.
+            Invoke-Control 'More actions'
         }
-        if ($env:CI -eq 'true') {
-            throw "Context action not available in CI: $ContextAction"
-        }
-        # In unattended/locked local sessions Windows blocks Shift+F10 and WM_CONTEXTMENU; use accessible More menu fallback.
-        Invoke-More $ToolbarAction
+        Open-Submenu 'Exclude'
+        Invoke-Control $Action
     }
     function Open-Exclusions {
-        Invoke-More 'Manage exclusions…'
+        Invoke-More 'Tools' 'Manage exclusions…'
         Wait-Control 'Library exclusions' | Out-Null
     }
     function Restore-Rule([string]$Prefix) {
@@ -581,10 +587,10 @@ try {
     $search=Wait-Control 'Search library'
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('fixture007')
     Wait-Control 'Remove filter: Search: fixture007' | Out-Null
-    Invoke-ExclusionAction 'fixture007.bmp' 'Exclude this folder…' 'Exclude selected folder…'
+    Invoke-ExclusionAction 'fixture007.bmp' 'Folder Trips…'
     (Wait-Pattern 'Cancel' 'Invoke').Invoke()
     Wait-Control 'fixture007.bmp' | Out-Null
-    Invoke-ExclusionAction 'fixture007.bmp' 'Exclude this folder…' 'Exclude selected folder…'
+    Invoke-ExclusionAction 'fixture007.bmp' 'Folder Trips…'
     (Wait-Pattern 'Exclude' 'Invoke').Invoke()
     Wait-Control 'No matching moments' | Out-Null
     Reset-View
@@ -596,23 +602,23 @@ try {
     # The same exclusion can be taken back from its message.
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('fixture007')
     Wait-Control 'Remove filter: Search: fixture007' | Out-Null
-    Invoke-ExclusionAction 'fixture007.bmp' 'Exclude this folder…' 'Exclude selected folder…'
+    Invoke-ExclusionAction 'fixture007.bmp' 'Folder Trips…'
     (Wait-Pattern 'Exclude' 'Invoke').Invoke()
     Wait-Control 'Trips excluded.' | Out-Null
     (Find-Id 'MessageAction').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'fixture007.bmp' | Out-Null
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('visible-raw')
     Wait-Control 'Remove filter: Search: visible-raw' | Out-Null
-    Invoke-ExclusionAction 'visible-raw.dng' 'Exclude this file type…' 'Exclude selected file type…'
+    Invoke-ExclusionAction 'visible-raw.dng' 'All .dng files…'
     (Wait-Pattern 'Exclude' 'Invoke').Invoke()
     Wait-Control 'No matching moments' | Out-Null
     Reset-View
     Wait-Control '260 items' | Out-Null
-    Invoke-More 'Refresh all connected sources'
+    Invoke-More 'Refresh' 'All folders and drives'
     Wait-Control 'Refreshed. Nothing new.' | Out-Null
     Open-Exclusions; Restore-Rule 'Restore File type:'
     Wait-Control '261 items' | Out-Null
-    Invoke-ExclusionAction 'fixture000.bmp' 'Exclude this source…' 'Exclude selected source…'
+    Invoke-ExclusionAction 'fixture000.bmp' 'Everything in FIXTURE ORIGINALS…'
     (Wait-Pattern 'Exclude' 'Invoke').Invoke()
     Wait-Control 'Library media is hidden' | Out-Null
     Open-Exclusions; Restore-Rule 'Restore Source:'
@@ -694,7 +700,7 @@ try {
     $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('tri')
     Wait-Control 'Folder: Trips' | Out-Null
     $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
-    Invoke-More 'Find anything… (Ctrl+K)'
+    Invoke-More 'Tools' 'Find anything…'
     $palette=Wait-Control 'Command palette'
     $palette.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('trips')
     Wait-Control 'Trips, Folder in FIXTURE ORIGINALS' | Out-Null

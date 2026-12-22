@@ -345,13 +345,6 @@ public sealed partial class MainWindow
         _ = Guard(() => Relayout(coverCard, inset));
     }
 
-    private void GalleryContextMenuOpening(object? sender, object e)
-    {
-        var card = contextCard ?? PrimarySelectedCard();
-        ContextStackToggle.Visibility = card?.IsStack == true ? Visibility.Visible : Visibility.Collapsed;
-        ContextShowOnMap.Visibility = card?.Item.Metadata?.Latitude is not null ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void BuildFilterChips()
     {
         ActiveFilters.Children.Clear();
