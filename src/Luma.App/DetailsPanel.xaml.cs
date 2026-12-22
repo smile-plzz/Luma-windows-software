@@ -53,7 +53,7 @@ public sealed partial class DetailsPanel : UserControl
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         content.Children.Add(new TextBlock { Text = label, FontSize = LumaType.Caption, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
         content.Children.Add(new FontIcon { Glyph = "\uE711", FontSize = 8, Opacity = 0.7 });
-        var chip = new Button { Content = content, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(12) };
+        var chip = new Button { Style = (Style)Application.Current.Resources["LumaButton"], Content = content, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(12) };
         AutomationProperties.SetName(chip, "Remove tag " + tag);
         ToolTipService.SetToolTip(chip, "Remove this tag");
         chip.Click += (_, _) => TagRemoved?.Invoke(this, tag);

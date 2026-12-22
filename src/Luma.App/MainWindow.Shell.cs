@@ -36,8 +36,6 @@ public sealed partial class MainWindow
         {
             if (e.NewSize.Width >= NarrowWindow) narrowSidebarOpen = false;
             ApplySidebarWidth();
-            var labels = e.NewSize.Width >= 900 ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var label in new[] { FavoriteLabel, AlbumActionLabel, TagActionLabel, MoveActionLabel, DeleteActionLabel }) label.Visibility = labels;
         };
     }
 
@@ -249,6 +247,13 @@ public sealed partial class MainWindow
         SelectModeChanged(sender, e);
     }
 
+    /// <summary>The selection bar drops its labels when the gallery is too narrow to show them.</summary>
+    private void UpdateSelectionLabels(double galleryWidth)
+    {
+        var labels = galleryWidth >= 700 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var label in new[] { FavoriteLabel, AlbumActionLabel, TagActionLabel, MoveActionLabel, DeleteActionLabel }) label.Visibility = labels;
+    }
+
     // Clicking the destination that is already selected still leaves an open page.
     private void SidebarItemClick(object sender, ItemClickEventArgs e) => ClosePages();
 
@@ -322,6 +327,7 @@ public sealed partial class MainWindow
     private void ShowToast(string text)
     {
         ToastText.Text = text;
+        Toast.Margin = new Thickness(16, 0, 16, MapOverlay.Visibility == Visibility.Visible ? 112 : 72);
         if (Toast.Visibility != Visibility.Visible)
         {
             Toast.Visibility = Visibility.Visible;

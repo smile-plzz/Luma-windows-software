@@ -380,7 +380,7 @@
   </Grid>
 
   <!-- Dedicated Privacy-First Interactive Map Workspace -->
-  <Grid x:Name="MapOverlay" Grid.ColumnSpan="2" Background="{ThemeResource LumaCanvas}" Visibility="Collapsed">
+  <Grid x:Name="MapOverlay" Grid.ColumnSpan="2" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}" Visibility="Collapsed">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
 
    <!-- Compact Header Bar -->

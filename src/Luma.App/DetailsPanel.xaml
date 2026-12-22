@@ -7,20 +7,20 @@
     <Border x:Name="PreviewHost" Height="168" CornerRadius="{StaticResource LumaRadiusMedium}" Background="{ThemeResource LumaControl}"><Image x:Name="Preview" Stretch="Uniform" AutomationProperties.AccessibilityView="Raw"/></Border>
     <TextBlock x:Name="FileName" FontWeight="SemiBold" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
     <StackPanel x:Name="FileActions" Orientation="Horizontal" Spacing="8">
-     <Button Content="Open" Click="OpenClicked" ToolTipService.ToolTip="Open in your default Windows app (Enter)"/>
-     <Button Content="Show in Explorer" Click="RevealClicked"/>
+     <Button Style="{StaticResource LumaButton}" Content="Open" Click="OpenClicked" ToolTipService.ToolTip="Open in your default Windows app (Enter)"/>
+     <Button Style="{StaticResource LumaButton}" Content="Show in Explorer" Click="RevealClicked"/>
     </StackPanel>
     <StackPanel x:Name="Facts" Spacing="12"/>
     <StackPanel x:Name="PlaceActions" Orientation="Horizontal" Spacing="8">
-     <Button x:Name="MapButton" Content="Show on map" Click="MapClicked"/>
-     <Button Content="Pin location…" Click="PinClicked" ToolTipService.ToolTip="Set a location in Luma only. The original file is not changed."/>
+     <Button Style="{StaticResource LumaButton}" x:Name="MapButton" Content="Show on map" Click="MapClicked"/>
+     <Button Style="{StaticResource LumaButton}" Content="Pin location…" Click="PinClicked" ToolTipService.ToolTip="Set a location in Luma only. The original file is not changed."/>
     </StackPanel>
     <StackPanel Spacing="8">
      <TextBlock x:Name="TagsHeader" Text="Tags" FontWeight="SemiBold"/>
      <local:FlowPanel x:Name="Chips"/>
      <AutoSuggestBox x:Name="TagInput" PlaceholderText="Add a tag" TextChanged="TagTextChanged" QuerySubmitted="TagSubmitted" AutomationProperties.Name="Add a tag" AutomationProperties.HelpText="Type a tag and press Enter. Separate several tags with commas."/>
     </StackPanel>
-    <Button Content="Add to album…" Click="AlbumClicked" HorizontalAlignment="Stretch" ToolTipService.ToolTip="Albums never move or copy your files."/>
+    <Button Style="{StaticResource LumaButton}" Content="Add to album…" Click="AlbumClicked" HorizontalAlignment="Stretch" ToolTipService.ToolTip="Albums never move or copy your files."/>
    </StackPanel>
   </StackPanel></ScrollViewer>
  </Border>

@@ -192,6 +192,7 @@ public sealed partial class MainWindow
 
     private void MediaGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        UpdateSelectionLabels(e.NewSize.Width);
         if (FitTilesToWidth()) foreach (var card in cards) card.UpdateTileSize();
     }
 
@@ -213,6 +214,7 @@ public sealed partial class MainWindow
 
     private void JustifiedList_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        UpdateSelectionLabels(e.NewSize.Width);
         if (settings.LayoutMode != "Uniform") EnsureAdaptiveScrollHooked();
         if (ready && settings.LayoutMode != "Uniform" && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= 1)
             RebuildAdaptiveRows();

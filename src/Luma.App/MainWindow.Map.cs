@@ -1552,7 +1552,12 @@ public sealed partial class MainWindow
         }
     }
 
-    private void OfflineCanvas_SizeChanged(object sender, SizeChangedEventArgs e) => RenderOfflineCanvas();
+    private void OfflineCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // A Canvas does not clip, so land masses would otherwise draw over the header.
+        OfflineMapCanvas.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+        RenderOfflineCanvas();
+    }
 
     private void OfflineCanvas_PointerPressed(object sender, PointerRoutedEventArgs e)
     {

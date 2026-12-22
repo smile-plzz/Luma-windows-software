@@ -220,7 +220,7 @@ public sealed partial class MainWindow
             await RefreshSources(source.Id);
         });
         Add("Reconcile moved files", () => ReconcileMovedFiles(source));
-        buttons.Children.Add(new Button { Content = "More", Flyout = menu });
+        buttons.Children.Add(new Button { Style = (Style)Application.Current.Resources["LumaButton"], Content = "More", Flyout = menu });
 
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(TitleAndDetail(label, detail));

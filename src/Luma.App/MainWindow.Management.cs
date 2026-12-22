@@ -10,7 +10,7 @@ public sealed partial class MainWindow
     private static TextBlock Description(string text) => new() { Text=text,TextWrapping=TextWrapping.Wrap,MaxWidth=440 };
     private Button ActionButton(string text,Action action)
     {
-        var button=new Button { Content=text,HorizontalAlignment=HorizontalAlignment.Left };
+        var button=new Button { Style=(Style)Application.Current.Resources["LumaButton"],Content=text,HorizontalAlignment=HorizontalAlignment.Left };
         var help=text switch {
             "Repair missing previews"=>"Create missing previews for this scope. Existing previews and originals are preserved.",
             "Rebuild previews"=>"Regenerate previews. Keep existing previews when originals are offline or generation fails.",

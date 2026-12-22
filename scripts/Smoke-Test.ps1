@@ -138,6 +138,28 @@ try {
         (Wait-Control $Name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Send-Keystroke '{ESC}'
     }
+    function Open-SettingsTab([string]$Name) {
+        # The sidebar can hold the same name, so choose the tab, which comes later in the tree.
+        if (!(Find-Control 'Back to library')) { Invoke-Control 'Settings' }
+        $nameIs = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
+        $isItem = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
+        $tab = (Find-Id 'Tabs').FindFirst([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.AndCondition]::new($nameIs,$isItem))
+        if (!$tab) { throw "Settings tab was not found: $Name" }
+        $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 700
+    }
+    function Wait-FullCoverage([string]$Problem) {
+        # The page redraws after each action, so the text can briefly show the old count.
+        for ($j = 0; $j -lt 20; $j++) {
+            $text = try { (Find-Id 'StorageCoverage').Current.Name } catch [System.Windows.Automation.ElementNotAvailableException] { '' }
+            if ($text -like '260 / 260 current previews saved*') { return $text }
+            Start-Sleep -Milliseconds 500
+        }
+        throw $Problem
+    }
+    function Close-Page {
+        while (Find-Control 'Back to library') { Invoke-Control 'Back to library'; Start-Sleep -Milliseconds 400 }
+    }
     function Save-ScreenCapture([string]$OutputPath) {
         try {
             if (!$window) { return }
@@ -252,7 +274,7 @@ try {
     }
     if (!$selectable) { throw 'Media item is not selectable through accessibility.' }
     $selectionPattern.Select()
-    (Wait-Control '☆ Favorite').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-Control 'Favorite'
     Start-Sleep -Seconds 2
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
     Start-Sleep -Seconds 2
@@ -307,19 +329,18 @@ try {
     (Wait-Control 'Up to parent folder').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'fixture000.bmp' | Out-Null
     Write-SmokeStep "Folder navigation passed; clearing and repairing previews"
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Open-SettingsTab 'Storage'
     (Wait-Control 'Clear selected previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Clear previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 1
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Open-SettingsTab 'Storage'
     (Wait-Control 'Repair missing previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Repair finished: 260 / 260 previews saved. Remaining gaps may need a connected source, supported codec or more space.' | Out-Null
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $coverage=Find-Id 'StorageCoverage'
-    if ($coverage.Current.Name -notlike '260 / 260 current previews saved*') { throw 'Offline coverage is incomplete.' }
-    $coverage.Current.Name | Set-Content artifacts/qa/offline-coverage.txt
+    Open-SettingsTab 'Storage'
+    $coverage=Wait-FullCoverage 'Offline coverage is incomplete.'
+    $coverage | Set-Content artifacts/qa/offline-coverage.txt
     Write-SmokeStep "Repair finished; testing offline disconnect & Memories"
-    (Find-Id 'CloseButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Close-Page
     # Make only the isolated synthetic fixture source unavailable, then re-query the cached library.
     $fixtureRoot = Join-Path $smokeRoot "Fixture originals"
     if (!(Test-Path $fixtureRoot)) { throw 'Isolated smoke fixture root was not found.' }
@@ -339,9 +360,9 @@ try {
     Set-SortOrder 'Date modified'
     Start-Sleep -Seconds 2
 
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    if ((Find-Id 'StorageCoverage').Current.Name -notlike '260 / 260 current previews saved*') { throw 'Offline coverage was lost.' }
-    (Find-Id 'CloseButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Open-SettingsTab 'Storage'
+    Wait-FullCoverage 'Offline coverage was lost.' | Out-Null
+    Close-Page
 
     # Reconnect without scanning; keep the existing cards and selection, and leave
     # a newly added file undiscovered until an explicit rescan is requested.
@@ -391,20 +412,21 @@ try {
     (Wait-Control 'Settings').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Find-Id 'ThemeSelector').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Control 'Dark').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    (Wait-Control 'Save').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Close-Page
     Start-Sleep -Seconds 2
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/dark-gallery.png')
     Write-SmokeStep "Dark theme captured; testing Refresh, Repair, Rebuild"
     # Management is discoverable and works through actual native controls.
     Invoke-More 'Refresh all connected sources'
     Wait-Control 'Scan complete: 260 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Open-SettingsTab 'Storage'
     (Wait-Control 'Repair missing previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Repair finished: 260 / 260 previews saved. Remaining gaps may need a connected source, supported codec or more space.' | Out-Null
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Open-SettingsTab 'Storage'
     (Wait-Control 'Rebuild previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Rebuild').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Rebuilt 260 of 260 previews. Offline, unsupported or capacity-limited previews were preserved.' | Out-Null
+    Close-Page
     # Non-everyday media is visible by default and the opt-in filter is removable.
     [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'visible-raw.dng'),[byte[]](1,2,3,4))
     Invoke-More 'Refresh all connected sources'
@@ -426,7 +448,7 @@ try {
     if (Find-Control 'Timeline') { throw 'Timeline is still a duplicate navigation destination.' }
     Set-SortOrder 'Date taken'
     Wait-Control 'visible-raw.dng' | Out-Null
-    if ((Wait-Control 'Settings').Current.IsOffscreen -or (Wait-Control 'Storage & previews').Current.IsOffscreen) { throw 'Pinned maintenance destinations are offscreen.' }
+    if ((Wait-Control 'Settings').Current.IsOffscreen) { throw 'Settings is offscreen.' }
     Invoke-Control 'Filters'
     (Wait-Control 'Browse month').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Control 'September 2026 · 29').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -446,7 +468,8 @@ try {
         $pattern.AddToSelection()
     }
     Wait-Control '2 selected' | Out-Null
-    (Wait-Control 'Copy').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-Control 'Selection actions'
+    Invoke-Control 'Copy'
     $clipboardVerified = $false
     for ($cw = 0; $cw -lt 20; $cw++) {
         if (Find-Control '2 file(s) ready to copy. Paste into a destination folder.') { $clipboardVerified = $true; break }
@@ -463,8 +486,7 @@ try {
         throw 'Clipboard copy did not succeed in CI.'
     }
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/months-selection.png')
-    (Wait-Control 'Selection actions').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Clear selection').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-Control 'Clear selection'
     Switch-More 'Select'
     Reset-View
     Wait-Control '261 items' | Out-Null
@@ -513,7 +535,7 @@ try {
         if (!$restore) { throw "Missing restore action: $Prefix" }
         $restore.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         Wait-Control 'No exclusions. Everything supported is included.' | Out-Null
-        (Wait-Control 'Done').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Close-Page
     }
     $search=Wait-Control 'Search library'
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('fixture007')
@@ -615,37 +637,42 @@ try {
     (Wait-Control 'Manage sources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Remove from Luma').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Remove source from Luma?' | Out-Null
-    (Wait-Control 'Cancel').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Control 'fixture000.bmp' | Out-Null
-    (Wait-Control 'Manage sources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-Id 'CloseButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Remove from Luma').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Remove source from Luma?' | Out-Null
-    (Wait-Control 'Remove from Luma').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-Id 'PrimaryButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Source removed from Luma. Originals are untouched. Storage cleanup can remove its unused previews.' | Out-Null
+    Close-Page
     Wait-Control 'A little room for memories' | Out-Null
     if (!(Test-Path (Join-Path $fixtureRoot 'fixture000.bmp'))) { throw 'Source removal changed an original file.' }
     Wait-Control 'Smoke album (0)' | Out-Null
-    (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Open-SettingsTab 'Storage'
     (Wait-Control 'Clean unused previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Clean up').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 2
     if ((Get-ChildItem (Join-Path $smokeRoot 'thumbnails') -Filter '*.thumb').Count -ne 0) { throw 'Unused previews survived cleanup after removing their source.' }
+    Close-Page
     # Verify new collapsible chrome and offline-by-default Map View.
     (Wait-Control 'Open map view').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Online Map Privacy Notice (One-Time Per Session)' | Out-Null
-    Wait-Control 'Scan GPS' | Out-Null
     Wait-Control 'Trail' | Out-Null
-    (Wait-Control '← Back to gallery').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Control 'Search map' | Out-Null
+    Invoke-Control 'Map options'
+    Wait-Control 'Scan GPS' | Out-Null
+    Send-Keystroke '{ESC}'
+    (Wait-Control 'Back to gallery').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Toggle sidebar').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     if (Find-Control 'Manage sources') { throw 'Sidebar did not collapse.' }
     (Wait-Control 'Toggle sidebar').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Manage sources' | Out-Null
-    # Verify Settings dialogs expose feedback, keyboard shortcuts, and safe catalog reset
-    (Wait-Control 'Settings').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # Settings pages expose shortcuts, safe catalog reset and feedback.
+    Open-SettingsTab 'General'
     Wait-Control 'Keyboard shortcuts & tips (F1)' | Out-Null
+    Open-SettingsTab 'Library'
     Wait-Control 'Reset catalog (keep originals)…' | Out-Null
+    Open-SettingsTab 'About'
     Wait-Control 'Send feedback / Report a problem…' | Out-Null
-    (Wait-Control 'Cancel').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Close-Page
     'PASS: source manager, removal cancellation, confirmed removal, refreshed album counts, all-source refresh, repair, rebuild, activity and unused-preview cleanup.' | Set-Content artifacts/qa/management.txt
     'PASS: native window, 260-item continuous scrolling and image recycling, search, selection, favorites, albums, cached folders, offline preparation, collapsible chrome, offline map privacy gate and view preference restart work through Windows UI Automation.' | Set-Content artifacts/qa/result.txt
     Write-SmokeStep "Smoke test completed successfully"

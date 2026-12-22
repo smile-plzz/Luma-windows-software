@@ -16,6 +16,10 @@ The format is based on Keep a Changelog. Plain language, no em-dashes.
 - Choosing a view, album, collection or drive now switches to it instead of combining with the previous one. Search `is:fav` inside an album to combine.
 - A date scrubber on the right edge replaces the Older/Newer month buttons and Jump to day. It moves through the timeline without filtering it. To show one month only, use Month in Filters.
 - Routine notices are short toasts. Errors still stay until you dismiss them. Background work shows in one status line in the sidebar.
+- Settings is a full page with General, Library, Storage, Privacy and About. Exclusions, tags and duplicates are pages too, and stay open while you work. Settings now save as you change them.
+- The selection bar floats at the bottom center with Favorite, Album, Tag, Move, Delete and More.
+- The details panel shows a preview, date, size, camera and place. Tags are chips: add one by typing, remove one by clicking it. Editing tags on several files no longer replaces their other tags.
+- Map search is always visible. Scan GPS, Pin mode, Filmstrip and the online map option moved into More.
 
 ### Removed (v0.8 redesign)
 - `Ctrl+H` and the header toggle, because the header is now a single row.
