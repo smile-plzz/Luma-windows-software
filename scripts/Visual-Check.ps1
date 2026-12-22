@@ -146,6 +146,11 @@ function Assert-NoBlankTiles([string]$When) {
 Write-SmokeStep 'Pictures stay after resizing, opening Details and loading more'
 Reset-View
 Set-SortOrder 'Date taken'
+# Newest first puts the fixtures at the top.
+Invoke-Control 'Gallery view options'
+$direction = Wait-Pattern 'Descending order' 'Toggle'
+if ($direction.Current.ToggleState -ne 'On') { $direction.Toggle() }
+Send-Text '{ESC}'
 $shown = @()
 foreach ($layout in 'uniform grid','natural proportions') {
     Open-ByKeyboard $layout ''
