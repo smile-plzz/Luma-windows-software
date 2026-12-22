@@ -46,13 +46,13 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherTimer availabilityTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
     private string? SelectedSource => (Sources.SelectedItem as SourceChoice)?.Id;
-    private MediaCard? Selected => MediaGrid.SelectedItem as MediaCard;
 
     public MainWindow()
     {
         catalog = new(Path.Combine(AppSettings.LocalRoot, "catalog.db"), resolver);
         InitializeComponent();
         InitializeShell();
+        InitializeSelection();
         InitializePages();
         InitializeDetails();
         InitializeAssist();
@@ -380,11 +380,6 @@ public sealed partial class MainWindow : Window
         }
     }
     private void CancelScan(object sender, RoutedEventArgs e) { scanCancellation?.Cancel(); preparationCancellation?.Cancel(); Notify("Pause requested. Finishing the current operation safely; saved progress will be retained."); }
-    private void SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        UpdateSelectionChrome(GetSelectedCards());
-    }
-
     private void UpdateSelectionChrome(MediaCard[] selected)
     {
         var shouldShow = selected.Length > 0;
@@ -450,14 +445,6 @@ public sealed partial class MainWindow : Window
         Details.KnownTags = (await catalog.GetTagsWithCountsAsync()).Select(t => t.Tag).ToArray();
         if (selected.Length > 1) Notify($"Tags updated on {selected.Length:N0} items.");
     }
-    private void GridRightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        var element = e.OriginalSource as FrameworkElement;
-        while (element is not null && element.DataContext is not MediaCard) element = VisualTreeHelper.GetParent(element) as FrameworkElement;
-        contextCard=element?.DataContext as MediaCard;
-        if (contextCard is MediaCard card && !MediaGrid.SelectedItems.Contains(card)) MediaGrid.SelectedItem = card;
-    }
-    private async void GridDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) { if(SelectMode.IsChecked!=true)await Guard(Open); }
     private string Resolve(CachedMedia media)
     {
         var root = resolver.ResolveRoot(media.SourceId) ?? throw new IOException("This drive is offline. Reconnect it to use the original file.");
@@ -743,13 +730,13 @@ public sealed partial class MainWindow : Window
         if (PageOpen && activeDialogs == 0) { e.Handled = true; await ClosePage(); return; }
         if (HandleShortcut(e)) await DoNavigateBack();
     }
-    private void ScrollTopShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    private async void ScrollTopShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (HandleShortcut(e)) ScrollToTop();
+        if (HandleShortcut(e)) await Guard(GoToStart);
     }
-    private void ScrollBottomShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    private async void ScrollBottomShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (HandleShortcut(e)) ScrollToBottom();
+        if (HandleShortcut(e)) await Guard(GoToEnd);
     }
     private async void HelpShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {

@@ -173,7 +173,7 @@ public sealed partial class MainWindow
     private void AdaptiveCardDragStarting(UIElement sender, DragStartingEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: MediaCard card }) { e.Cancel = true; return; }
-        if (!adaptiveSelectedCards.Contains(card)) SelectSingleCard(card);
+        if (!selection.Contains(card)) SelectSingleCard(card);
         FillDragData(e.Data, GetSelectedCards().Select(c => c.Item.Media).ToArray());
     }
 

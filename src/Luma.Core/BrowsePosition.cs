@@ -3,6 +3,38 @@ namespace Luma.Core;
 
 public sealed partial class MediaCache
 {
+    /// <summary>Number of items in a view, without reading any of them.</summary>
+    public async Task<long> CountAsync(LibraryQuery query, CancellationToken ct = default) =>
+        (await QueryAsync(query with { Limit = 1, Offset = 0, Cursor = null, Backward = false, KnownTotal = null }, ct)).Total;
+
+    /// <summary>The place of one item in a view, or null when the view does not contain it.</summary>
+    public async Task<GalleryCursor?> CursorForAsync(LibraryQuery query, string source, string path, CancellationToken ct = default)
+    {
+        await using var db = await OpenConfiguredConnectionAsync(ct);
+        var parsed = ParseSearch(query.Search);
+        RegisterQueryFunctions(db, query.Sort, query, parsed.Year);
+        await using var tx = db.BeginTransaction(deferred: true);
+        var hasExclusions = await HasExclusionsAsync(db, tx, ct);
+        var captured = query.Sort == MediaSort.Captured;
+        await using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        var from = BuildFilteredFrom(query, parsed, cmd, hasExclusions, out _, includeAnnotations: true, requireMedia: true,
+            includeBrowseDates: captured, allowBrowseDatesIndexHint: false, allowBrowseDatesAlone: false);
+        var date = captured ? "b.date_ticks" : "m.modified_ticks";
+        if (query.FromTicks is long start) { from += $" AND {date}>=$from"; cmd.Parameters.AddWithValue("$from", start); }
+        if (query.BeforeTicks is long end) { from += $" AND {date}<=$before"; cmd.Parameters.AddWithValue("$before", end); }
+        cmd.CommandText = $"SELECT COALESCE(a.favorite,0),{OrderValue(query.Sort)} {from} AND {(captured ? "b" : "m")}.source_id=$itemSource AND {(captured ? "b" : "m")}.relative_path=$itemPath LIMIT 1";
+        cmd.Parameters.AddWithValue("$itemSource", source);
+        cmd.Parameters.AddWithValue("$itemPath", path);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        return new(CursorValue(query.Sort, r.GetValue(1)), source, path, query.FavoritesFirst ? r.GetInt32(0) : null);
+    }
+
+    private static string CursorValue(MediaSort sort, object value) => sort == MediaSort.Duration
+        ? Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture).ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+        : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!;
+
     // Locate within the saved filtered ordering using catalog data only. This does not
     // enumerate originals or allocate the records preceding the saved item.
     public async Task<int?> LocateAsync(LibraryQuery query, string source, string path, CancellationToken ct = default)

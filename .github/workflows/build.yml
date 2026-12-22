@@ -69,3 +69,19 @@ jobs:
         with:
           name: desktop-smoke-evidence
           path: artifacts/qa/
+  timeline:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet publish src/Luma.App/Luma.App.csproj -c Release -r win-x64 -p:Platform=x64 -o artifacts/Luma-win-x64
+      - name: Browse a library of 300,000 items
+        shell: pwsh
+        run: ./scripts/Timeline-Check.ps1 -Executable artifacts/Luma-win-x64/Luma.App.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timeline-evidence
+          path: artifacts/qa/timeline/

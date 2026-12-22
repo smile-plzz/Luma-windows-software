@@ -7,7 +7,6 @@ namespace Luma.App;
 public sealed partial class MainWindow
 {
     private bool restoringPlace;
-    private int loadedStart;
     private readonly DispatcherTimer placeTimer=new() { Interval=TimeSpan.FromSeconds(1) };
     private readonly Stack<BrowsePlace> navigationHistory = new();
 
@@ -55,32 +54,20 @@ public sealed partial class MainWindow
         finally { restoringPlace = false; ready = true; }
         await Guard(Refresh);
     }
+    /// <summary>The first photo whose row starts on screen, and how far down it is.</summary>
     private (MediaCard? Card,double Inset) VisibleAnchor()
     {
-        if (settings.LayoutMode == "Uniform")
+        (MediaCard Card, double Inset)? cutOff = null;
+        var first = GalleryList.ItemsPanelRoot is ItemsStackPanel { FirstVisibleIndex: >= 0 } panel ? panel.FirstVisibleIndex : 0;
+        for (var i = first; i < galleryRows.Count && i < first + 12; i++)
         {
-            var found = FindAnchorInHost(MediaGrid, cards.Where(c => c.Realized).Select(c => ((object)c, c)));
-            if (found is not null) return found.Value;
+            if (GalleryList.ContainerFromIndex(i) is not FrameworkElement container) continue;
+            var y = container.TransformToVisual(GalleryList).TransformPoint(new Point(0, 0)).Y;
+            if (y >= GalleryList.ActualHeight) break;
+            if (y >= -1) return (galleryRows[i].Items[0], y);
+            if (y + container.ActualHeight > 0) cutOff ??= (galleryRows[i].Items[0], y);
         }
-        else
-        {
-            var found = FindAnchorInHost(JustifiedRowsList, justifiedRows.Where(r => r.Items.Count > 0).Select(r => ((object)r, r.Items[0])));
-            if (found is not null) return found.Value;
-        }
-        return (cards.FirstOrDefault(),0);
-    }
-    private static (MediaCard Card, double Inset)? FindAnchorInHost(ListViewBase host, IEnumerable<(object ContainerItem, MediaCard Card)> items)
-    {
-        (MediaCard Card, double Inset)? partialTopFallback = null;
-        foreach (var (containerItem, card) in items)
-        {
-            if (host.ContainerFromItem(containerItem) is not FrameworkElement container) continue;
-            var y = container.TransformToVisual(host).TransformPoint(new Point(0, 0)).Y;
-            if (y >= 0 && y < host.ActualHeight) return (card, y);
-            if (partialTopFallback is null && y + container.ActualHeight > 0 && y < host.ActualHeight)
-                partialTopFallback = (card, y);
-        }
-        return partialTopFallback;
+        return cutOff is { } found ? (found.Card, found.Inset) : (cards.FirstOrDefault(), 0);
     }
     private void SchedulePlaceSave()
     {
@@ -102,12 +89,12 @@ public sealed partial class MainWindow
         var place=settings.RememberPlace ? settings.Place : null;
         if(place is null) {ready=true;await Refresh();return;}
         restoringPlace=true;
-        string message="Welcome back. Your last view is restored.";
+        string? message=null;
         try
         {
             var choices=((IEnumerable<SourceChoice>)Sources.ItemsSource).ToList();
             if(place.SourceId is not null && !choices.Any(s=>s.Id==place.SourceId))
-            {place=new();message="Your previous source was removed. Showing the library.";}
+            {place=new();message="That folder is no longer in Luma. Showing your library.";}
             Sources.SelectedItem=choices.FirstOrDefault(s=>s.Id==place.SourceId) ?? choices[0];
             FolderFilter.Text=place.Folder ?? ""; SearchBox.Text=place.Search ?? "";
             AlbumsBox.SelectedItem=((IEnumerable<Album>)AlbumsBox.ItemsSource).FirstOrDefault(a=>a.Id==place.AlbumId);
@@ -117,62 +104,46 @@ public sealed partial class MainWindow
             if(IsMemories) { MemoryDate.MaxDate=DateTimeOffset.Now; MemoryDate.Date=DateTime.TryParse(place.MemoryDay,out var day) && day<=DateTime.Today ? new DateTimeOffset(day) : DateTimeOffset.Now; }
             if(DateTime.TryParseExact(place.Month+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var month) && month.Year<9999)
                 SetMonth(month);
-            int offset=0;
+            GalleryPlace? opened=null;
             if(place.AnchorSource is not null && place.AnchorPath is not null)
             {
                 var query=CurrentQuery();
-                var position=await Task.Run(()=>catalog.LocateAsync(query,place.AnchorSource,place.AnchorPath));
-                if(position is int found)offset=Math.Max(0,found-60);
-                else message="Your previous item is no longer in this view. Showing the first available items.";
+                var saved=await Task.Run(()=>catalog.CursorForAsync(query,place.AnchorSource,place.AnchorPath));
+                if(saved is not null)opened=new(saved,double.IsFinite(place.Inset) ? Math.Clamp(place.Inset,-1000,1000) : 0);
             }
-            ready=true; await RefreshGallery(false,offset);
-            Notify(message);
-            var anchor=cards.FirstOrDefault(c=>c.Item.Media.SourceId==place.AnchorSource && c.Item.Media.RelativePath==place.AnchorPath);
-            if(anchor is not null)await PositionAnchor(anchor,double.IsFinite(place.Inset) ? Math.Clamp(place.Inset,-1000,1000) : 0);
+            ready=true; await RefreshGallery(false,opened);
+            if(message is not null)Notify(message);
         }
-        finally {restoringPlace=false;ready=true;SchedulePlaceSave();}
+        finally {restoringPlace=false;ready=true;SchedulePlaceSave();CheckEdgesSoon();}
     }
-    private async Task PositionAnchor(MediaCard anchor,double inset)
+    /// <summary>Scrolls so that a photo's row starts at the given distance from the top.</summary>
+    private async Task PositionAnchor(MediaCard anchor, double inset = 0)
     {
-        if (settings.LayoutMode == "Uniform")
+        if (galleryRows.FirstOrDefault(r => r.Items.Contains(anchor)) is not { } row) return;
+        GalleryList.UpdateLayout();
+        // A row that is already on screen only needs a nudge, which keeps the picture steady.
+        var container = GalleryList.ContainerFromItem(row) as FrameworkElement;
+        if (container is null || GalleryScroll is null)
         {
-            await PositionItemInHostAsync(MediaGrid, () => galleryScroll ??= Descendant<ScrollViewer>(MediaGrid), anchor, inset);
+            GalleryList.ScrollIntoView(row, ScrollIntoViewAlignment.Leading);
+            for (var wait = 0; wait < 12; wait++)
+            {
+                GalleryList.UpdateLayout();
+                container = GalleryList.ContainerFromItem(row) as FrameworkElement;
+                if (GalleryScroll is not null && container is not null) break;
+                await Task.Delay(16);
+            }
         }
-        else
+        for (var attempt = 0; attempt < 6 && GalleryScroll is { } scroll && container is not null; attempt++)
         {
-            var targetRow = justifiedRows.FirstOrDefault(r => r.Items.Contains(anchor));
-            if (targetRow is null) return;
-            EnsureAdaptiveScrollHooked();
-            await PositionItemInHostAsync(JustifiedRowsList, () => adaptiveScroll ??= Descendant<ScrollViewer>(JustifiedRowsList), targetRow, inset);
-        }
-    }
-    private static async Task PositionItemInHostAsync(ListViewBase host, Func<ScrollViewer?> resolveScroll, object item, double inset)
-    {
-        host.UpdateLayout();
-        host.ScrollIntoView(item, ScrollIntoViewAlignment.Leading);
-        ScrollViewer? scroll = null;
-        FrameworkElement? container = null;
-        for (var wait = 0; wait < 6; wait++)
-        {
-            await Task.Delay(50);
-            host.UpdateLayout();
-            scroll = resolveScroll();
-            container = host.ContainerFromItem(item) as FrameworkElement;
-            if (scroll is not null && container is not null) break;
-        }
-        if (scroll is null || container is null) return;
-
-        for (var attempt = 0; attempt < 3; attempt++)
-        {
-            var y = container.TransformToVisual(host).TransformPoint(new Point(0, 0)).Y;
-            if (Math.Abs(y - inset) <= 4) break;
+            var y = container.TransformToVisual(GalleryList).TransformPoint(new Point(0, 0)).Y;
+            if (Math.Abs(y - inset) <= 1) return;
             var target = Math.Clamp(scroll.VerticalOffset + y - inset, 0, Math.Max(0, scroll.ScrollableHeight));
-            if (Math.Abs(target - scroll.VerticalOffset) <= 1) break;
+            if (Math.Abs(target - scroll.VerticalOffset) <= 0.5) return;
             scroll.ChangeView(null, target, null, true);
-            await Task.Delay(60);
-            host.UpdateLayout();
-            container = host.ContainerFromItem(item) as FrameworkElement;
-            if (container is null) break;
+            GalleryList.UpdateLayout();
+            if (attempt > 0) await Task.Delay(16);
+            container = GalleryList.ContainerFromItem(row) as FrameworkElement;
         }
     }
     private void SetMonth(DateTime month)
@@ -181,27 +152,4 @@ public sealed partial class MainWindow
         fromTicks=DateTime.SpecifyKind(month,DateTimeKind.Local).ToUniversalTime().Ticks;
         beforeTicks=DateTime.SpecifyKind(month.AddMonths(1),DateTimeKind.Local).ToUniversalTime().Ticks-1;
     }
-    private async void EarlierItems(object sender,RoutedEventArgs e)=>await Guard(async ()=>
-    {
-        if(loadedStart==0 || loading || activeQuery is null)return;
-        restoringPlace=true;ViewHost.IsEnabled=false;
-        try
-        {
-            var anchor=VisibleAnchor(); var start=Math.Max(0,loadedStart-120);
-            var page=await Task.Run(()=>catalog.QueryAsync(activeQuery with {Offset=start,Limit=loadedStart-start},queryCancellation!.Token));
-            loadedStart=start;
-            foreach(var item in page.Items.Reverse())cards.Insert(0,new MediaCard(item,settings,IsMemories ? MemoryDay : null));
-            if(Grouped)
-            {
-                groups.Clear();foreach(var card in cards)
-                {if(groups.Count==0 || groups[^1].Key!=card.Group)groups.Add(new(card.Group));groups[^1].Add(card);}
-            }
-            ResumeNavigation.Visibility=loadedStart>0 ? Visibility.Visible : Visibility.Collapsed;
-            if(settings.LayoutMode != "Uniform") RebuildAdaptiveRows();
-            if(anchor.Card is not null)await PositionAnchor(anchor.Card,anchor.Inset);
-            Notify($"Loaded {page.Items.Count:N0} earlier items. Your position is preserved.");
-        }
-        finally {restoringPlace=false;ViewHost.IsEnabled=true;SchedulePlaceSave();}
-    });
-    private async void BackToStart(object sender,RoutedEventArgs e)=>await Guard(Refresh);
 }

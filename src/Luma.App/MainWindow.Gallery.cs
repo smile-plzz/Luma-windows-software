@@ -18,15 +18,13 @@ namespace Luma.App;
 
 public sealed partial class MainWindow
 {
-    private readonly ObservableCollection<MediaGroup> groups = new();
-    private readonly ObservableCollection<GalleryRow> justifiedRows = new();
-    private readonly HashSet<MediaCard> adaptiveSelectedCards = new();
+    private readonly ObservableCollection<GalleryRow> galleryRows = new();
     private ScrollViewer? galleryScroll;
-    private ScrollViewer? adaptiveScroll;
     private LibraryQuery? activeQuery;
     private GalleryCursor? cursor;
-    private bool loading, exhausted, pendingLoadMore;
+    private bool loading, exhausted;
     private int suppressFilterEvents;
+    private int GridColumns { get; set; } = 1;
     private int peakDecoded;
     private long? beforeTicks, fromTicks;
     private string? selectedMonth;
@@ -73,7 +71,6 @@ public sealed partial class MainWindow
             "Moments" => 2,
             _ => 0
         };
-        ApplyLayoutModeVisibility();
         ApplyCollapsibleState();
     }
 
@@ -81,54 +78,12 @@ public sealed partial class MainWindow
     private void ToggleSmartCollectionsSection(object sender, RoutedEventArgs e) { settings.SmartCollectionsExpanded = !settings.SmartCollectionsExpanded; ApplyCollapsibleState(); settings.Save(); }
     private void ToggleSourcesSection(object sender, RoutedEventArgs e) { settings.SourcesExpanded = !settings.SourcesExpanded; ApplyCollapsibleState(); settings.Save(); }
 
-    private ScrollViewer? ActiveGalleryScroll() => settings.LayoutMode == "Uniform" ? galleryScroll : adaptiveScroll;
-
-    private void EnsureAdaptiveScrollHooked()
-    {
-        adaptiveScroll ??= Descendant<ScrollViewer>(JustifiedRowsList);
-        if (adaptiveScroll is not null)
-        {
-            adaptiveScroll.ViewChanged -= OnGalleryScrollViewChanged;
-            adaptiveScroll.ViewChanged += OnGalleryScrollViewChanged;
-        }
-    }
-
-    private void JustifiedListLoaded(object sender, RoutedEventArgs e) => EnsureAdaptiveScrollHooked();
-
-    private void ApplyLayoutModeVisibility()
-    {
-        var uniform = settings.LayoutMode == "Uniform";
-        MediaGrid.Visibility = uniform ? Visibility.Visible : Visibility.Collapsed;
-        JustifiedRowsList.Visibility = uniform ? Visibility.Collapsed : Visibility.Visible;
-        if (!uniform)
-        {
-            JustifiedRowsList.ItemsSource = justifiedRows;
-            EnsureAdaptiveScrollHooked();
-        }
-    }
-
-    private async void OnGalleryScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
-    {
-        SchedulePlaceSave();
-        ScheduleScrubberUpdate();
-        if (!ready || restoringPlace || exhausted) return;
-        if (sender is not ScrollViewer sv || sv.ScrollableHeight <= 0) return;
-
-        double threshold = Math.Max(1400, sv.ViewportHeight * 1.8);
-        if (sv.VerticalOffset + sv.ViewportHeight >= sv.ExtentHeight - threshold)
-        {
-            if (loading)
-            {
-                pendingLoadMore = true;
-                return;
-            }
-            await Guard(LoadMore);
-        }
-    }
+    private ScrollViewer? GalleryScroll => galleryScroll ??= Descendant<ScrollViewer>(GalleryList);
 
     private void LayoutModeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || restoringPlace) return;
+        var (anchor, inset) = VisibleAnchor();
         settings.LayoutMode = LayoutModeBox.SelectedIndex switch
         {
             1 => "Adaptive",
@@ -136,17 +91,8 @@ public sealed partial class MainWindow
             _ => "Uniform"
         };
         settings.Save();
-        ApplyLayoutModeVisibility();
-        if (settings.LayoutMode != "Uniform")
-        {
-            RebuildAdaptiveRows();
-        }
-        else
-        {
-            foreach (var card in cards.Where(c => c.Realized).ToArray())
-                _ = LoadThumbnail(card);
-        }
-        ScheduleScrubberUpdate();
+        foreach (var card in cards) card.UpdateView();
+        _ = Guard(async () => { await Relayout(anchor, inset); ScheduleScrubberUpdate(); });
     }
 
     private async void StackModeChanged(object sender, RoutedEventArgs e)
@@ -157,174 +103,35 @@ public sealed partial class MainWindow
         await Guard(Refresh);
     }
 
-    private void RebuildAdaptiveRows()
+    /// <summary>Builds every row again from the first loaded photo. Loading more photos never needs this.</summary>
+    private void RebuildRows()
     {
-        if (settings.LayoutMode == "Uniform") return;
-        EnsureAdaptiveScrollHooked();
-        double savedOffset = adaptiveScroll?.VerticalOffset ?? 0;
-        bool hadRows = justifiedRows.Count > 0;
-
-        var width = JustifiedRowsList.ActualWidth > 100 ? JustifiedRowsList.ActualWidth : Math.Max(480, Root.ActualWidth - (settings.SidebarCollapsed ? 40 : 264));
-        var built = JustifiedRowBuilder.Build(cards, width, settings.ThumbnailSize, settings.Compact, Grouped, settings.LayoutMode == "Moments");
-
-        // Sync incrementally instead of Clear() so realized rows and scroll position stay intact during infinite scroll
-        int samePrefix = 0;
-        int minCount = Math.Min(justifiedRows.Count, built.Count);
-        while (samePrefix < minCount &&
-               string.Equals(justifiedRows[samePrefix].GroupHeader, built[samePrefix].GroupHeader, StringComparison.Ordinal) &&
-               justifiedRows[samePrefix].Items.SequenceEqual(built[samePrefix].Items))
-        {
-            samePrefix++;
-        }
-
-        for (int i = samePrefix; i < minCount; i++)
-            justifiedRows[i] = built[i];
-
-        while (justifiedRows.Count > built.Count)
-            justifiedRows.RemoveAt(justifiedRows.Count - 1);
-
-        for (int i = justifiedRows.Count; i < built.Count; i++)
-            justifiedRows.Add(built[i]);
-
-        if (hadRows && savedOffset > 40 && adaptiveScroll is not null && !restoringPlace)
-            PreserveScrollAfterAppend(adaptiveScroll, savedOffset, queryCancellation);
-    }
-
-    private void MediaGrid_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        UpdateSelectionLabels(e.NewSize.Width);
-        if (FitTilesToWidth()) foreach (var card in cards) card.UpdateTileSize();
+        var built = JustifiedRowBuilder.Build(cards, CurrentRowLayout());
+        var same = 0;
+        while (same < galleryRows.Count && same < built.Count
+            && galleryRows[same].GroupHeader == built[same].GroupHeader
+            && galleryRows[same].Items.SequenceEqual(built[same].Items)) same++;
+        for (var i = same; i < built.Count; i++)
+            if (i < galleryRows.Count) galleryRows[i] = built[i];
+            else galleryRows.Add(built[i]);
+        while (galleryRows.Count > built.Count) galleryRows.RemoveAt(galleryRows.Count - 1);
     }
 
     /// <summary>Picks the column count for the chosen thumbnail size, then widens tiles so columns fill the row.</summary>
     private bool FitTilesToWidth()
     {
         const double scrollBarReserve = 16;
-        var available = MediaGrid.ActualWidth - scrollBarReserve;
+        var available = GalleryList.ActualWidth - scrollBarReserve;
         double width = settings.ThumbnailSize;
         if (available > width)
         {
             var columns = Math.Max(1, Math.Floor(available / (width + settings.TileGap)));
             width = Math.Floor(available / columns - settings.TileGap);
+            GridColumns = (int)columns;
         }
         if (Math.Abs(width - settings.TileWidth) < 1) return false;
         settings.TileWidth = width;
         return true;
-    }
-
-    private void JustifiedList_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        UpdateSelectionLabels(e.NewSize.Width);
-        if (settings.LayoutMode != "Uniform") EnsureAdaptiveScrollHooked();
-        if (ready && settings.LayoutMode != "Uniform" && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= 1)
-            RebuildAdaptiveRows();
-    }
-
-    private MediaCard[] GetSelectedCards()
-    {
-        if (settings.LayoutMode == "Uniform")
-            return MediaGrid.SelectedItems.Cast<MediaCard>().ToArray();
-        return adaptiveSelectedCards.ToArray();
-    }
-
-    private MediaCard? PrimarySelectedCard()
-    {
-        if (settings.LayoutMode == "Uniform")
-            return MediaGrid.SelectedItem as MediaCard;
-        return adaptiveSelectedCards.FirstOrDefault();
-    }
-
-    private void SelectSingleCard(MediaCard card)
-    {
-        if (settings.LayoutMode == "Uniform")
-        {
-            MediaGrid.SelectedItem = card;
-        }
-        else
-        {
-            foreach (var old in adaptiveSelectedCards) old.IsSelectedAdaptive = false;
-            adaptiveSelectedCards.Clear();
-            adaptiveSelectedCards.Add(card);
-            card.IsSelectedAdaptive = true;
-            UpdateSelectionChrome(adaptiveSelectedCards.ToArray());
-        }
-    }
-
-    private void ClearAllSelections()
-    {
-        MediaGrid.SelectedItems.Clear();
-        foreach (var old in adaptiveSelectedCards) old.IsSelectedAdaptive = false;
-        adaptiveSelectedCards.Clear();
-        UpdateSelectionChrome(Array.Empty<MediaCard>());
-    }
-
-    private void AdaptiveCardTapped(object sender, TappedRoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: MediaCard card }) return;
-        var ctrlDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
-        var shiftDown = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
-
-        if (SelectMode.IsChecked == true || ctrlDown)
-        {
-            if (adaptiveSelectedCards.Contains(card))
-            {
-                adaptiveSelectedCards.Remove(card);
-                card.IsSelectedAdaptive = false;
-            }
-            else
-            {
-                adaptiveSelectedCards.Add(card);
-                card.IsSelectedAdaptive = true;
-            }
-        }
-        else if (shiftDown && adaptiveSelectedCards.Count > 0)
-        {
-            var anchor = adaptiveSelectedCards.First();
-            int i1 = cards.IndexOf(anchor);
-            int i2 = cards.IndexOf(card);
-            if (i1 >= 0 && i2 >= 0)
-            {
-                int lo = Math.Min(i1, i2), hi = Math.Max(i1, i2);
-                foreach (var old in adaptiveSelectedCards) old.IsSelectedAdaptive = false;
-                adaptiveSelectedCards.Clear();
-                for (int i = lo; i <= hi; i++)
-                {
-                    adaptiveSelectedCards.Add(cards[i]);
-                    cards[i].IsSelectedAdaptive = true;
-                }
-            }
-        }
-        else
-        {
-            foreach (var old in adaptiveSelectedCards) old.IsSelectedAdaptive = false;
-            adaptiveSelectedCards.Clear();
-            adaptiveSelectedCards.Add(card);
-            card.IsSelectedAdaptive = true;
-        }
-        UpdateSelectionChrome(adaptiveSelectedCards.ToArray());
-    }
-
-    private async void AdaptiveCardDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: MediaCard card } && SelectMode.IsChecked != true)
-        {
-            SelectSingleCard(card);
-            await Guard(Open);
-        }
-    }
-
-    private void AdaptiveCardRightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: MediaCard card } fe)
-        {
-            contextCard = card;
-            if (!adaptiveSelectedCards.Contains(card)) SelectSingleCard(card);
-            if (MediaGrid.ContextFlyout is MenuFlyout flyout)
-            {
-                GalleryContextMenuOpening(flyout, EventArgs.Empty);
-                flyout.ShowAt(fe, e.GetPosition(fe));
-            }
-        }
     }
 
     private LibraryQuery CurrentQuery() => new(
@@ -354,228 +161,6 @@ public sealed partial class MainWindow
     private long galleryRequestVersion;
 
     private Task Refresh() => RefreshGallery(false);
-    private async Task RefreshGallery(bool reuseMonths, int startOffset = 0)
-    {
-        if (!ready) return;
-        var myVersion = Interlocked.Increment(ref galleryRequestVersion);
-        queryCancellation?.Cancel();
-
-        await galleryGate.WaitAsync();
-        using var veilDelayCts = new CancellationTokenSource();
-        try
-        {
-            if (myVersion != Interlocked.Read(ref galleryRequestVersion) || !ready) return;
-
-            queryCancellation = new(); var token = queryCancellation.Token;
-            loadedStart = startOffset; ResumeNavigation.Visibility = loadedStart > 0 ? Visibility.Visible : Visibility.Collapsed;
-            cursor = null; exhausted = false; loading = false; pendingLoadMore = false;
-            foreach (var card in cards) card.Discard();
-            MediaGrid.ItemsSource = null;
-            JustifiedRowsList.ItemsSource = null;
-            cards.Clear(); groups.Clear(); justifiedRows.Clear(); adaptiveSelectedCards.Clear();
-            activeQuery = CurrentQuery();
-            UpdateHeading();
-            galleryScroll?.ChangeView(null, 0, null, true);
-            adaptiveScroll?.ChangeView(null, 0, null, true);
-            EmptyState.Visibility = Visibility.Collapsed;
-            Busy.IsActive = true;
-            GalleryLoadingBar.Visibility = Visibility.Visible;
-            if (!scanning && !preparing) Status.Text = "Loading…";
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(160, veilDelayCts.Token);
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (!veilDelayCts.IsCancellationRequested && myVersion == Interlocked.Read(ref galleryRequestVersion))
-                        {
-                            GalleryResetRing.IsActive = true;
-                            GalleryResetVeil.Visibility = Visibility.Visible;
-                        }
-                    });
-                }
-                catch (OperationCanceledException) { }
-            });
-
-            libraryTotal = (await Task.Run(() => catalog.SourceCountsAsync(token), token)).Values.Sum();
-            token.ThrowIfCancellationRequested();
-            if (Grouped) MediaGrid.ItemsSource = new CollectionViewSource { IsSourceGrouped = true, Source = groups }.View;
-            else MediaGrid.ItemsSource = cards;
-            if (settings.LayoutMode != "Uniform") JustifiedRowsList.ItemsSource = justifiedRows;
-            BuildFilterChips();
-
-            // Render first page immediately for sub-second first paint
-            await LoadMore(); token.ThrowIfCancellationRequested();
-
-            // Update month controls immediately when reusing existing buckets, then refresh buckets asynchronously if needed.
-            UpdateMonthNavigationControls();
-
-            // Defer month navigation calculations off critical paint path
-            var navQuery = activeQuery with { BeforeTicks = null, FromTicks = null };
-            _ = Task.Run(async () =>
-            {
-                if (token.IsCancellationRequested) return;
-                try
-                {
-                    IReadOnlyList<MonthBucket>? buckets = null;
-                    if (!reuseMonths || navQuery != monthQuery)
-                    {
-                        buckets = await catalog.MonthBucketsAsync(navQuery, token);
-                    }
-
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (token.IsCancellationRequested) return;
-                        if (buckets is not null)
-                        {
-                            monthBuckets = buckets;
-                            monthQuery = navQuery;
-                            suppressFilterEvents++;
-                            try
-                            {
-                                DateJump.ItemsSource = monthBuckets;
-                            }
-                            finally
-                            {
-                                suppressFilterEvents--;
-                            }
-                        }
-                        UpdateMonthNavigationControls();
-                        UpdateEmptyState();
-                    });
-                }
-                catch (OperationCanceledException) { }
-            }, token);
-
-            await LoadFolders(token);
-            SchedulePlaceSave();
-            ScheduleScrubberUpdate();
-        }
-        catch (OperationCanceledException) { }
-        finally
-        {
-            veilDelayCts.Cancel();
-            GalleryResetRing.IsActive = false;
-            GalleryResetVeil.Visibility = Visibility.Collapsed;
-            GalleryLoadingBar.Visibility = Visibility.Collapsed;
-            Busy.IsActive = scanning || preparing || loading;
-            galleryGate.Release();
-        }
-    }
-
-    private void PreserveScrollAfterAppend(ScrollViewer sv, double savedOffset, CancellationTokenSource? generation)
-    {
-        if (savedOffset <= 40 || restoringPlace) return;
-
-        void TryRestore()
-        {
-            if (restoringPlace || generation != queryCancellation) return;
-            if (sv.ScrollableHeight > 40 && sv.VerticalOffset < Math.Min(24, savedOffset * 0.25))
-            {
-                sv.ChangeView(null, Math.Min(savedOffset, sv.ScrollableHeight), null, true);
-            }
-        }
-
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, TryRestore);
-    }
-
-    private async Task LoadMore()
-    {
-        if (!ready || loading || exhausted || activeQuery is null || queryCancellation is null) return;
-        var generation = queryCancellation; var ct = generation.Token; var query = activeQuery with { Offset = cursor is null ? loadedStart : 0, Cursor = cursor, KnownTotal = cursor is null ? null : total };
-        var isSubsequentPage = cards.Count > 0;
-        loading = true;
-        Busy.IsActive = true;
-        if (isSubsequentPage)
-        {
-            LoadMorePill.Visibility = Visibility.Visible;
-            LoadMoreRing.IsActive = true;
-        }
-        try
-        {
-            var page = await Task.Run(() => catalog.QueryAsync(query, ct), ct); ct.ThrowIfCancellationRequested();
-            if (generation != queryCancellation) return;
-            var activeScroll = ActiveGalleryScroll();
-            var preservedOffset = activeScroll?.VerticalOffset ?? 0;
-            var hadScroll = isSubsequentPage && preservedOffset > 40;
-
-            total = page.Total; cursor = page.Next;
-
-            if (settings.StackSimilar)
-            {
-                var allowBurst = settings.SortIndex is 0 or 1 or 4;
-                var stacks = PhotoStackBuilder.Build(page.Items, allowBurst);
-                foreach (var stack in stacks)
-                {
-                    var card = new MediaCard(stack.Cover, settings, IsMemories ? MemoryDay : null, stack.Items, stack.Kind)
-                    {
-                        IsCut = pendingCutIds.Contains(stack.Cover.Id)
-                    };
-                    AddCardToActiveCollections(card);
-                }
-            }
-            else
-            {
-                foreach (var item in page.Items)
-                {
-                    var card = new MediaCard(item, settings, IsMemories ? MemoryDay : null)
-                    {
-                        IsCut = pendingCutIds.Contains(item.Id)
-                    };
-                    AddCardToActiveCollections(card);
-                }
-            }
-
-            if (settings.LayoutMode != "Uniform") RebuildAdaptiveRows();
-            if (hadScroll && activeScroll is not null)
-                PreserveScrollAfterAppend(activeScroll, preservedOffset, generation);
-
-            exhausted = page.Items.Count < query.Limit || loadedStart + cards.Count >= total;
-            UpdateEmptyState();
-            LibrarySummary.Text = IsMemories
-                ? $"{MemoryDay:MMMM d} · {total:N0} {(total == 1 ? "memory" : "memories")}"
-                : ActiveFilters.Children.Count > 0
-                    ? $"{total:N0} of {libraryTotal:N0} items · Filtered"
-                    : $"{total:N0} {(total == 1 ? "item" : "items")}";
-            if (!scanning && !preparing) Status.Text = IdleStatus;
-            ScheduleScrubberUpdate();
-        }
-        catch (OperationCanceledException) { }
-        finally
-        {
-            if (generation == queryCancellation)
-            {
-                loading = false;
-                Busy.IsActive = scanning || preparing;
-                LoadMoreRing.IsActive = false;
-                LoadMorePill.Visibility = Visibility.Collapsed;
-
-                if (pendingLoadMore)
-                {
-                    pendingLoadMore = false;
-                    var sv = ActiveGalleryScroll();
-                    if (ready && !restoringPlace && !exhausted && sv is not null &&
-                        sv.ScrollableHeight > 0 &&
-                        sv.VerticalOffset + sv.ViewportHeight >= sv.ExtentHeight - Math.Max(1400, sv.ViewportHeight * 1.8))
-                    {
-                        DispatcherQueue.TryEnqueue(() => { if (!loading && !exhausted && ready && generation == queryCancellation) _ = Guard(LoadMore); });
-                    }
-                }
-            }
-        }
-    }
-
-    private void AddCardToActiveCollections(MediaCard card)
-    {
-        cards.Add(card);
-        if (Grouped)
-        {
-            if (groups.Count == 0 || groups[^1].Key != card.Group) groups.Add(new(card.Group));
-            groups[^1].Add(card);
-        }
-    }
 
     private static T? Descendant<T>(DependencyObject parent) where T : DependencyObject
     {
@@ -589,58 +174,52 @@ public sealed partial class MainWindow
 
     private void GalleryLoaded(object sender, RoutedEventArgs e)
     {
-        galleryScroll = Descendant<ScrollViewer>(MediaGrid);
-        if (galleryScroll is not null)
-        {
-            galleryScroll.ViewChanged -= OnGalleryScrollViewChanged;
-            galleryScroll.ViewChanged += OnGalleryScrollViewChanged;
-        }
-    }
-
-    private async void TileChanging(ListViewBase sender, ContainerContentChangingEventArgs e)
-    {
-        if (e.ItemContainer.Tag is MediaCard previous && (e.InRecycleQueue || !ReferenceEquals(previous, e.Item)))
-        { previous.IsHovered = false; previous.Realized = false; previous.Thumbnail = null; previous.ThumbnailRequest?.Cancel(); previous.ThumbnailRequest = null; }
-        e.ItemContainer.Tag = e.InRecycleQueue ? null : e.Item;
-        var a11yView = e.InRecycleQueue ? AccessibilityView.Raw : AccessibilityView.Content;
-        AutomationProperties.SetAccessibilityView(e.ItemContainer, a11yView);
-        if (e.ItemContainer.ContentTemplateRoot is DependencyObject rootObj)
-        {
-            AutomationProperties.SetAccessibilityView(rootObj, a11yView);
-            if (FindDescendantByName<FrameworkElement>(rootObj, "CardImage") is FrameworkElement recycledImg)
-                ResetThumbnailVisual(recycledImg);
-        }
-        if (e.Item is not MediaCard card) return;
-        card.Realized = !e.InRecycleQueue;
-        if (e.InRecycleQueue) { card.IsHovered = false; card.Thumbnail = null; return; }
-        await LoadThumbnail(card);
+        if (GalleryScroll is not { } scroll) return;
+        scroll.ViewChanged -= OnGalleryScrollViewChanged;
+        scroll.ViewChanged += OnGalleryScrollViewChanged;
     }
 
     private void JustifiedRowChanging(ListViewBase sender, ContainerContentChangingEventArgs e)
     {
-        if (e.ItemContainer.Tag is GalleryRow prevRow && (e.InRecycleQueue || !ReferenceEquals(prevRow, e.Item)))
+        var shown = e.InRecycleQueue || e.Item is not GalleryRow row ? [] : row.Items;
+        PrepareContainer(e, shown);
+        if (!e.InRecycleQueue && e.ItemContainer.ContentTemplateRoot is DependencyObject root) ResetPictures(root);
+        foreach (var card in shown) _ = LoadThumbnail(card);
+    }
+
+    /// <summary>A reused picture keeps its hover zoom or half-finished fade unless it is reset.</summary>
+    private static void ResetPictures(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
         {
-            foreach (var c in prevRow.Items)
-            {
-                c.IsHovered = false;
-                c.Realized = false;
-                c.Thumbnail = null;
-                c.ThumbnailRequest?.Cancel();
-                c.ThumbnailRequest = null;
-            }
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Image { Name: "CardImage" } image) ResetThumbnailVisual(image);
+            else ResetPictures(child);
         }
-        e.ItemContainer.Tag = e.InRecycleQueue ? null : e.Item;
-        var a11yView = e.InRecycleQueue ? AccessibilityView.Raw : AccessibilityView.Content;
-        AutomationProperties.SetAccessibilityView(e.ItemContainer, a11yView);
-        if (e.ItemContainer.ContentTemplateRoot is DependencyObject rootObj)
-            AutomationProperties.SetAccessibilityView(rootObj, a11yView);
-        if (e.Item is not GalleryRow row) return;
-        foreach (var card in row.Items)
+    }
+
+    /// <summary>
+    /// Records which photos a container shows. A photo can move to a new container before its old one is
+    /// recycled, so a container only lets go of the photos it still holds. Otherwise tiles go blank.
+    /// </summary>
+    private static void PrepareContainer(ContainerContentChangingEventArgs e, IReadOnlyList<MediaCard> shown)
+    {
+        var container = e.ItemContainer;
+        foreach (var old in container.Tag as IReadOnlyList<MediaCard> ?? [])
         {
-            card.Realized = !e.InRecycleQueue;
-            if (e.InRecycleQueue) { card.IsHovered = false; card.Thumbnail = null; }
-            else _ = LoadThumbnail(card);
+            if (!ReferenceEquals(old.ShownIn, container) || shown.Contains(old)) continue;
+            old.ShownIn = null;
+            old.IsHovered = false;
+            old.Realized = false;
+            old.Thumbnail = null;
+            old.ThumbnailRequest?.Cancel();
+            old.ThumbnailRequest = null;
         }
+        foreach (var card in shown) { card.ShownIn = container; card.Realized = true; }
+        container.Tag = shown;
+        var view = e.InRecycleQueue ? AccessibilityView.Raw : AccessibilityView.Content;
+        AutomationProperties.SetAccessibilityView(container, view);
+        if (container.ContentTemplateRoot is DependencyObject root) AutomationProperties.SetAccessibilityView(root, view);
     }
 
     private async Task LoadThumbnail(MediaCard card)
@@ -659,7 +238,7 @@ public sealed partial class MainWindow
             stream.Seek(0);
             var bitmap = new BitmapImage
             {
-                DecodePixelWidth = (int)Math.Max(card.TileWidth, 160),
+                DecodePixelWidth = (int)Math.Max(card.AdaptiveWidth, 160),
                 DecodePixelType = DecodePixelType.Logical
             };
             await bitmap.SetSourceAsync(stream);
@@ -705,43 +284,6 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void AdaptiveCardKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { DataContext: MediaCard card } fe) return;
-        if (e.Key == VirtualKey.Enter)
-        {
-            SelectSingleCard(card);
-            e.Handled = true;
-            await Guard(Open);
-        }
-        else if (e.Key == VirtualKey.Space && SelectMode.IsChecked == true)
-        {
-            if (adaptiveSelectedCards.Contains(card))
-            {
-                adaptiveSelectedCards.Remove(card);
-                card.IsSelectedAdaptive = false;
-            }
-            else
-            {
-                adaptiveSelectedCards.Add(card);
-                card.IsSelectedAdaptive = true;
-            }
-            UpdateSelectionChrome(adaptiveSelectedCards.ToArray());
-            e.Handled = true;
-        }
-        else if (e.Key == VirtualKey.Application)
-        {
-            contextCard = card;
-            if (!adaptiveSelectedCards.Contains(card)) SelectSingleCard(card);
-            if (MediaGrid.ContextFlyout is MenuFlyout flyout)
-            {
-                GalleryContextMenuOpening(flyout, EventArgs.Empty);
-                flyout.ShowAt(fe);
-            }
-            e.Handled = true;
-        }
-    }
-
     private async void CardQuickFavoriteClick(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: MediaCard card }) return;
@@ -772,6 +314,7 @@ public sealed partial class MainWindow
         if (!coverCard.IsStack) return;
         int idx = cards.IndexOf(coverCard);
         if (idx < 0) return;
+        var inset = InsetOf(coverCard);
 
         if (!coverCard.IsExpandedStack)
         {
@@ -808,16 +351,7 @@ public sealed partial class MainWindow
             Notify($"Collapsed stack of {coverCard.StackItems.Count} items.");
         }
 
-        if (Grouped)
-        {
-            groups.Clear();
-            foreach (var c in cards)
-            {
-                if (groups.Count == 0 || groups[^1].Key != c.Group) groups.Add(new(c.Group));
-                groups[^1].Add(c);
-            }
-        }
-        if (settings.LayoutMode != "Uniform") RebuildAdaptiveRows();
+        _ = Guard(() => Relayout(coverCard, inset));
     }
 
     private void GalleryContextMenuOpening(object? sender, object e)
@@ -1019,11 +553,10 @@ public sealed partial class MainWindow
 
     private void UpdateAppearance()
     {
-        var anchor = cards.FirstOrDefault(c => c.Realized);
-        FitTilesToWidth();
-        foreach (var card in cards) card.UpdateView(); settings.Save();
-        if (settings.LayoutMode != "Uniform") RebuildAdaptiveRows();
-        else if (anchor is not null) MediaGrid.ScrollIntoView(anchor, ScrollIntoViewAlignment.Leading);
+        var (anchor, inset) = VisibleAnchor();
+        foreach (var card in cards) card.UpdateView();
+        settings.Save();
+        _ = Guard(() => Relayout(anchor, inset));
     }
 
     private async void ContentFilterChanged(object sender, RoutedEventArgs e)
@@ -1070,26 +603,6 @@ public sealed partial class MainWindow
         }
     }
 
-    private void SelectModeChanged(object sender, RoutedEventArgs e)
-    {
-        if (!ready) return;
-        MediaGrid.SelectionMode = SelectMode.IsChecked == true ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
-        SelectionHint.Visibility = SelectMode.IsChecked ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SelectLoaded(object sender, RoutedEventArgs e)
-    {
-        if (settings.LayoutMode == "Uniform") MediaGrid.SelectAll();
-        else
-        {
-            adaptiveSelectedCards.Clear();
-            foreach (var c in cards) { adaptiveSelectedCards.Add(c); c.IsSelectedAdaptive = true; }
-            UpdateSelectionChrome(adaptiveSelectedCards.ToArray());
-        }
-    }
-
-    private void ClearSelection(object sender, RoutedEventArgs e) => ClearAllSelections();
-
     private async void ResetFilters(object sender, RoutedEventArgs e)
     {
         FiltersFlyout.Hide();
@@ -1107,7 +620,7 @@ public sealed partial class MainWindow
     private void GalleryWheel(object sender, PointerRoutedEventArgs e)
     {
         if (!Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)) return;
-        ThumbnailSlider.Value = Math.Clamp(ThumbnailSlider.Value + Math.Sign(e.GetCurrentPoint(MediaGrid).Properties.MouseWheelDelta) * 10, 120, 320); e.Handled = true;
+        ThumbnailSlider.Value = Math.Clamp(ThumbnailSlider.Value + Math.Sign(e.GetCurrentPoint(GalleryList).Properties.MouseWheelDelta) * 10, 120, 320); e.Handled = true;
     }
 
     private async void SelectAllMatching(object sender, RoutedEventArgs e) => await Guard(async () =>
@@ -1116,24 +629,17 @@ public sealed partial class MainWindow
         var generation = queryCancellation; scanCancellation = new(); CancelButton.Visibility = Visibility.Visible;
         try
         {
-            while (!exhausted && ready && generation == queryCancellation && !scanCancellation.IsCancellationRequested)
-            { if (loading) { await Task.Delay(50); continue; } await LoadMore(); }
+            while ((!exhausted || !startReached) && ready && generation == queryCancellation && !scanCancellation.IsCancellationRequested)
+            {
+                if (loading) await Task.Delay(20);
+                else if (!exhausted) await LoadMore();
+                else await LoadEarlier();
+            }
             if (generation != queryCancellation || scanCancellation.IsCancellationRequested) { Notify("Full-result selection cancelled. No files were changed."); return; }
             SelectLoaded(sender, e);
         }
         finally { CancelButton.Visibility = Visibility.Collapsed; }
     }, true);
-
-    private void ScrollToTop()
-    {
-        if (settings.LayoutMode == "Uniform") galleryScroll?.ChangeView(null, 0, null);
-        else adaptiveScroll?.ChangeView(null, 0, null);
-    }
-    private void ScrollToBottom()
-    {
-        if (settings.LayoutMode == "Uniform" && galleryScroll is not null) galleryScroll.ChangeView(null, galleryScroll.ScrollableHeight, null);
-        else if (adaptiveScroll is not null) adaptiveScroll.ChangeView(null, adaptiveScroll.ScrollableHeight, null);
-    }
 
     private async void UpdateEmptyState()
     {

@@ -59,8 +59,9 @@ public sealed class MediaCard : INotifyPropertyChanged
     {
         discarded = true;
         isHovered = false;
-        isSelectedAdaptive = false;
+        isSelected = false;
         Realized = false;
+        ShownIn = null;
         Thumbnail = null;
         ThumbnailRequest?.Cancel();
         ThumbnailRequest = null;
@@ -159,9 +160,6 @@ public sealed class MediaCard : INotifyPropertyChanged
     public Visibility FavoriteBadgeVisibility => Item.Favorite ? Visibility.Visible : Visibility.Collapsed;
     public string FavoriteGlyph => Item.Favorite ? "★" : "☆";
 
-    public double TileWidth => settings.TileWidth;
-    public double TileHeight => Math.Round(settings.TileWidth * 0.75);
-
     private double adaptiveWidth;
     private double adaptiveHeight;
     public double AdaptiveWidth { get => adaptiveWidth; set { adaptiveWidth = value; Changed(nameof(AdaptiveWidth)); } }
@@ -182,11 +180,10 @@ public sealed class MediaCard : INotifyPropertyChanged
     public int DecodedWidth { get; set; }
     public int DecodedHeight { get; set; }
 
-    public Thickness Spacing => new(settings.TileGap / 2);
     public Thickness AdaptiveSpacing => new(0, 0, settings.TileGap, settings.TileGap);
     public Visibility Labels => settings.ShowNames ? Visibility.Visible : Visibility.Collapsed;
     public Visibility Details => settings.ShowDetails ? Visibility.Visible : Visibility.Collapsed;
-    public Stretch Fit => settings.LayoutMode != "Uniform" || settings.FitImages ? Stretch.Uniform : Stretch.UniformToFill;
+    public Stretch Fit => settings.LayoutMode == "Uniform" && settings.FitImages ? Stretch.Uniform : Stretch.UniformToFill;
 
     private bool isCut;
     public bool IsCut { get => isCut; set { isCut = value; Changed(nameof(CutOpacity)); } }
@@ -212,38 +209,35 @@ public sealed class MediaCard : INotifyPropertyChanged
     public double HoverBorderOpacity => isHovered ? 1.0 : 0.0;
     public double BottomScrimOpacity => (isHovered || Item.Media.Kind == "video" || !Item.Media.IsAvailable || Item.Favorite) ? 1.0 : 0.0;
 
-    private bool isSelectedAdaptive;
-    public bool IsSelectedAdaptive
+    private bool isSelected;
+    public bool IsSelected
     {
-        get => isSelectedAdaptive;
+        get => isSelected;
         set
         {
-            if (isSelectedAdaptive == value) return;
-            isSelectedAdaptive = value;
-            Changed(nameof(IsSelectedAdaptive));
+            if (isSelected == value) return;
+            isSelected = value;
+            Changed(nameof(IsSelected));
             Changed(nameof(AdaptiveSelectionThickness));
             Changed(nameof(AdaptiveSelectionVisibility));
         }
     }
-    public Thickness AdaptiveSelectionThickness => isSelectedAdaptive ? new Thickness(2.5) : new Thickness(0);
-    public Visibility AdaptiveSelectionVisibility => isSelectedAdaptive ? Visibility.Visible : Visibility.Collapsed;
+    public Thickness AdaptiveSelectionThickness => isSelected ? new Thickness(2.5) : new Thickness(0);
+    public Visibility AdaptiveSelectionVisibility => isSelected ? Visibility.Visible : Visibility.Collapsed;
 
     public Visibility PlaceholderVisibility => Thumbnail is null ? Visibility.Visible : Visibility.Collapsed;
     public bool Realized { get; set; }
+    /// <summary>The gallery container that currently shows this photo.</summary>
+    public object? ShownIn { get; set; }
     public CancellationTokenSource? ThumbnailRequest { get; set; }
     public BitmapImage? Thumbnail { get => thumbnail; set { thumbnail = value; Changed(nameof(Thumbnail)); Changed(nameof(PlaceholderVisibility)); } }
     private BitmapImage? thumbnail;
-
-    public void UpdateTileSize()
-    {
-        Changed(nameof(TileWidth)); Changed(nameof(TileHeight));
-    }
 
     public void UpdateView()
     {
         foreach (var name in new[]
         {
-            nameof(TileWidth), nameof(TileHeight), nameof(Spacing), nameof(AdaptiveSpacing),
+            nameof(AdaptiveSpacing),
             nameof(Labels), nameof(Details), nameof(Fit), nameof(Caption), nameof(TooltipText)
         }) Changed(name);
     }
@@ -252,7 +246,6 @@ public sealed class MediaCard : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-public sealed class MediaGroup(string key) : ObservableCollection<MediaCard> { public string Key { get; } = key; }
 public sealed record SourceChoice(string? Id, string Label, bool Online = true, string Path = "")
 {
     public string Glyph => Path.Length <= 3 ? "\uEDA2" : "\uE8B7";
