@@ -374,7 +374,13 @@ try {
     if (Find-Control 'fixture000.bmp') { throw 'Folder navigation did not filter the library.' }
     (Wait-Pattern 'Up to parent folder' 'Invoke').Invoke()
     Wait-Control 'fixture000.bmp' | Out-Null
-    Write-SmokeStep "Folder navigation passed; clearing and repairing previews"
+    Write-SmokeStep "Folder navigation passed; waiting for previews to be saved by themselves"
+    for ($i = 0; $i -lt 120 -and (Get-ChildItem (Join-Path $smokeRoot 'thumbnails') -Filter '*.thumb').Count -lt 260; $i++) { Start-Sleep -Milliseconds 500 }
+    $saved = @(Get-ChildItem (Join-Path $smokeRoot 'thumbnails') -Filter '*.thumb')
+    if ($saved.Count -lt 260) { throw "Only $($saved.Count) of 260 previews were saved in the background." }
+    $largest = ($saved | Measure-Object Length -Maximum).Maximum
+    if ($largest -gt 65536) { throw "A saved preview is $largest bytes; previews should be small." }
+    Write-SmokeStep "Previews saved themselves; clearing and repairing"
     Open-SettingsTab 'Storage'
     (Wait-Pattern 'Clear selected previews' 'Invoke').Invoke()
     (Wait-Pattern 'Clear previews' 'Invoke').Invoke()
@@ -757,12 +763,9 @@ public static class ContrastTheme {
     Wait-Control 'A little room for memories' | Out-Null
     if (!(Test-Path (Join-Path $fixtureRoot 'fixture000.bmp'))) { throw 'Source removal changed an original file.' }
     Wait-Control 'Smoke album (0)' | Out-Null
-    Open-SettingsTab 'Storage'
-    (Wait-Pattern 'Clean unused previews' 'Invoke').Invoke()
-    (Wait-Pattern 'Clean up' 'Invoke').Invoke()
-    Start-Sleep -Seconds 2
-    if ((Get-ChildItem (Join-Path $smokeRoot 'thumbnails') -Filter '*.thumb').Count -ne 0) { throw 'Unused previews survived cleanup after removing their source.' }
-    Close-Page
+    # Previews of a removed source go away without being asked.
+    for ($i = 0; $i -lt 40 -and (Get-ChildItem (Join-Path $smokeRoot 'thumbnails') -Filter '*.thumb').Count -ne 0; $i++) { Start-Sleep -Milliseconds 500 }
+    if ((Get-ChildItem (Join-Path $smokeRoot 'thumbnails') -Filter '*.thumb').Count -ne 0) { throw 'Unused previews survived after removing their source.' }
     # Verify new collapsible chrome and offline-by-default Map View.
     (Wait-Pattern 'Open map view' 'Invoke').Invoke()
     Wait-Control 'Online Map Privacy Notice (One-Time Per Session)' | Out-Null

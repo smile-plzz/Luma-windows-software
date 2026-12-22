@@ -20,7 +20,8 @@ public sealed partial class MediaCache
     public async Task<HashSet<string>> PreviewKeysAsync(string? sourceId=null,CancellationToken ct=default)
     {
         var keys=new HashSet<string>(StringComparer.Ordinal);
-        await foreach(var media in EnumerateCachedAsync(sourceId,ct,includeExcluded:true)) keys.Add(ThumbnailCache.Key(media));
+        await foreach(var media in EnumerateCachedAsync(sourceId,ct,includeExcluded:true))
+            foreach(var pixels in ThumbnailCache.Sizes) keys.Add(ThumbnailCache.Key(media,pixels));
         return keys;
     }
 
@@ -46,6 +47,23 @@ public sealed partial class MediaCache
         while (await reader.ReadAsync(ct))
             folders.Add(new(prefix + reader.GetString(0), reader.GetString(0), reader.GetInt64(1)));
         return folders;
+    }
+
+    /// <summary>The next files in source and path order, for work that takes long and must not hold a reader open.</summary>
+    public async Task<IReadOnlyList<CachedMedia>> MediaAfterAsync(CachedMedia? last, int limit, CancellationToken ct = default)
+    {
+        await using var db = await OpenConfiguredConnectionAsync(ct);
+        bool checkExclusions = await HasExclusionsAsync(db, ct: ct);
+        await using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT source_id,relative_path,length,modified_ticks,kind FROM media m WHERE (source_id,relative_path)>($id,$path)"
+            + (checkExclusions ? " AND " + AllowedMediaSql : "") + " ORDER BY source_id,relative_path LIMIT $limit";
+        cmd.Parameters.AddWithValue("$id", last?.SourceId ?? ""); cmd.Parameters.AddWithValue("$path", last?.RelativePath ?? "");
+        cmd.Parameters.AddWithValue("$limit", limit);
+        var result = new List<CachedMedia>(limit);
+        await using var reader = await cmd.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            result.Add(new(reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetString(4), false));
+        return result;
     }
 
     // A single SQLite reader gives a stable snapshot without loading all media into memory.

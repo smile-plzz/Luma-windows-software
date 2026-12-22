@@ -47,12 +47,8 @@ public sealed partial class MainWindow
     {
         var sources=await Task.Run(()=>catalog.SourcesAsync()); var source=sources.FirstOrDefault(s=>s.Id==id); if(source is null)return;
         var count=(await catalog.SourceCountsAsync()).GetValueOrDefault(id);
-        var keys=await catalog.PreviewKeysAsync(id);
-        var estimate=cache is null ? new CacheRemoval(0,0) : await UseCache(()=>cache.InspectRemovalAsync(keys));
-        var removePreviews=new CheckBox { Content=$"Also remove {estimate.Count:N0} current previews ({estimate.Bytes/1048576d:N1} MiB)",IsChecked=false };
         var content=new StackPanel { Spacing=14 };
-        content.Children.Add(Description($"Remove {source.RootPath} from Luma?\n\n{count:N0} catalog items, their favorites, tags and album memberships will be removed. Original files will not be deleted or moved. Adding it again will scan it as a new source."));
-        content.Children.Add(removePreviews);
+        content.Children.Add(Description($"Remove {source.RootPath} from Luma?\n\n{count:N0} catalog items, their favorites, tags and album memberships will be removed, along with its saved previews. Original files will not be deleted or moved. Adding it again will scan it as a new source."));
         var dialog=new ContentDialog { RequestedTheme=Root.ActualTheme, XamlRoot=Root.XamlRoot,Title="Remove source from Luma?",Content=content,PrimaryButtonText="Remove from Luma",CloseButtonText="Cancel",DefaultButton=ContentDialogButton.Close };
         if(await ShowDialogAsync(dialog)!=ContentDialogResult.Primary)return;
         await RunLockedAsync(
@@ -72,9 +68,8 @@ public sealed partial class MainWindow
                 if(SelectedSource==id) { var wasReady=ready; ready=false; FolderFilter.Text=""; ClearDateRange(); ready=wasReady; }
                 await LoadSources(); await LoadAlbums(); await Refresh();
             });
-        if(removePreviews.IsChecked==true && cache is not null)
-            await MaintainCache(async ()=> { var removed=await cache.RemoveAsync(keys); DispatcherQueue.TryEnqueue(()=>Notify("Removed from Luma with its previews. Your files are untouched.")); }, "Removing source previews");
-        else Notify("Removed from Luma. Your files are untouched.");
+        StartPreviewUpkeep(cleanup: true);
+        Notify("Removed from Luma. Your files are untouched.");
     }
 
     private async Task MaintainCache(Func<Task> action, string? lockTitle = null)
@@ -82,6 +77,7 @@ public sealed partial class MainWindow
         clearing=true; queryCancellation?.Cancel();
         async Task RunWorkAsync()
         {
+            await StopPreviewUpkeep();
             try { await Task.WhenAll(SnapshotCacheTasks()); } catch(OperationCanceledException) { }
             await UseCache(async ()=> { await action(); return true; });
         }
@@ -96,6 +92,7 @@ public sealed partial class MainWindow
         {
             clearing=false;
             if(ready) { queryCancellation=new(); foreach(var card in cards)card.Thumbnail=null; foreach(var card in cards.Where(c=>c.Realized).ToArray()) _=LoadThumbnail(card); }
+            StartPreviewUpkeep();
         }
     }
     private async Task RunPreviewMaintenance(string? id,bool rebuild)
@@ -109,6 +106,7 @@ public sealed partial class MainWindow
         if (id is not null && targetSource is null) { Notify("That folder is no longer in Luma."); return; }
         var scope = targetSource?.RootPath ?? "all sources";
         if(rebuild && !await Confirm("Rebuild previews?",$"Regenerate previews for {scope}. Offline or failed previews will be kept. This can take time; you can cancel and run it again.","Rebuild"))return;
+        previewFailures?.Clear(); buildPaused=false;
         preparing=true; preparationCancellation=new(); CancelButton.Visibility=Visibility.Visible; Busy.IsActive=true;
         ShowWork(rebuild ? "Rebuilding previews" : "Repairing missing previews", $"Working on {scope}. Pause anytime; completed previews stay saved.");
         try
@@ -144,18 +142,10 @@ public sealed partial class MainWindow
         var estimate=await cache!.InspectRemovalAsync(keys);
         var scope=id is null ? "all sources" : (await catalog.SourcesAsync()).First(s=>s.Id==id).RootPath;
         if(!await Confirm("Clear saved previews?",$"Remove {estimate.Count:N0} previews ({estimate.Bytes/1048576d:N1} MiB) for {scope}? Offline previews will be lost until the source reconnects. Originals, catalog, tags and albums remain intact.","Clear previews"))return;
+        // Cleared on purpose, so do not fill the space again right away.
+        buildPaused=true;
         await MaintainCache(async ()=> { var result=await cache.RemoveAsync(keys); DispatcherQueue.TryEnqueue(()=>Notify($"{result.Count:N0} previews cleared.")); }, "Clearing cached previews");
     }
-    private async Task CleanUnusedPreviews()
-    {
-        var current=await catalog.PreviewKeysAsync(); var snapshot=await cache!.SnapshotAsync();
-        var unused=snapshot.Keys.Where(k=>!current.Contains(k)).ToHashSet(StringComparer.Ordinal);
-        var estimate=await cache.InspectRemovalAsync(unused);
-        if(estimate.Count==0) { Notify("There are no unused previews."); return; }
-        if(!await Confirm("Clean unused previews?",$"Free {estimate.Bytes/1048576d:N1} MiB by removing {estimate.Count:N0} previews for older file versions or removed sources. Current previews, including offline sources, are retained.","Clean up"))return;
-        await MaintainCache(async ()=> { var result=await cache.RemoveAsync(unused); DispatcherQueue.TryEnqueue(()=>Notify($"{result.Count:N0} unused previews removed, {result.Bytes/1048576d:N1} MB freed.")); }, "Cleaning unused previews");
-    }
-
     private async void ShowActivity(object sender,RoutedEventArgs e) => await Guard(async () =>
     {
         var checkpoints=await catalog.IndexingCheckpointsAsync(); var warnings=await catalog.IndexingWarningsAsync();

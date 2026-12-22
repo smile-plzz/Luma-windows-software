@@ -18,7 +18,7 @@ public sealed class ExclusionTests:IDisposable
         var rule=new LibraryExclusion("folder","disk","App");await c.SetExclusionAsync(rule,true);
         Assert.Single((await c.QueryAsync(new())).Items);Assert.Equal(0,(await c.AlbumsAsync()).Single().Count);
         Assert.Single(await c.FoldersAsync("disk"));Assert.Equal(1,(await c.SourceCountsAsync())["disk"]);
-        Assert.Equal(3,(await c.PreviewKeysAsync()).Count);
+        Assert.Equal(3*ThumbnailCache.Sizes.Length,(await c.PreviewKeysAsync()).Count);
         FileAt("App/skipped.jpg");await c.ScanAsync("disk",root);
         await c.SetExclusionAsync(rule,false);
         Assert.Equal(3,(await c.QueryAsync(new())).Total);Assert.Equal(1,(await c.AlbumsAsync()).Single().Count);
