@@ -251,8 +251,8 @@ public sealed partial class MainWindow
     /// <summary>The selection bar drops its labels when the gallery is too narrow to show them.</summary>
     private void UpdateSelectionLabels(double galleryWidth)
     {
-        var labels = galleryWidth >= 700 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var label in new[] { FavoriteLabel, AlbumActionLabel, TagActionLabel, MoveActionLabel, DeleteActionLabel }) label.Visibility = labels;
+        var labels = galleryWidth >= 920 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var label in new[] { FavoriteLabel, AlbumActionLabel, TagActionLabel, CopyActionLabel, MoveActionLabel, RenameActionLabel, DeleteActionLabel }) label.Visibility = labels;
     }
 
     // Clicking the destination that is already selected still leaves an open page.

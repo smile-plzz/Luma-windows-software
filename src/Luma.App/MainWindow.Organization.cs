@@ -278,39 +278,6 @@ public sealed partial class MainWindow
         try { settings.Save(); } catch { }
     }
 
-    private void QuickMoveMenu_Opening(object? sender, object e)
-    {
-        QuickMoveMenu.Items.Clear();
-        var validRecents = settings.RecentDestinations.Where(Directory.Exists).ToArray();
-        if (validRecents.Length > 0)
-        {
-            foreach (var dest in validRecents)
-            {
-                var label = Path.GetFileName(dest.TrimEnd(Path.DirectorySeparatorChar, '/'));
-                if (string.IsNullOrEmpty(label)) label = dest;
-                var item = new MenuFlyoutItem { Text = $"Move to '{label}'", Tag = dest };
-                ToolTipService.SetToolTip(item, dest);
-                item.Click += async (s, _) =>
-                {
-                    if (s is FrameworkElement { Tag: string targetFolder })
-                    {
-                        await Guard(async () =>
-                        {
-                            var media = GetSelectedCards().Select(c => c.Item.Media).ToArray();
-                            var paths = await Task.Run(() => media.Select(Resolve).ToArray());
-                            await TransferPaths(paths, media, targetFolder, true);
-                        }, true);
-                    }
-                };
-                QuickMoveMenu.Items.Add(item);
-            }
-            QuickMoveMenu.Items.Add(new MenuFlyoutSeparator());
-        }
-        var browseItem = new MenuFlyoutItem { Text = "Choose folder…" };
-        browseItem.Click += MoveToFolder;
-        QuickMoveMenu.Items.Add(browseItem);
-    }
-
     private async Task<string?> PickQuickDestinationOrBrowseAsync(string title)
     {
         var validRecents = settings.RecentDestinations.Where(Directory.Exists).ToArray();
