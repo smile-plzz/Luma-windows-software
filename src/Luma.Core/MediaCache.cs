@@ -197,7 +197,8 @@ public sealed partial class MediaCache(string databasePath, ISourceResolver? sou
         await using var db = CreateConnection();
         await db.OpenAsync(ct);
         // Copying a large catalog takes a while, so it is done before upgrades, not at every start.
-        if (existing && await UserVersionAsync(db, ct) < SchemaVersion && HasRoomForBackup(BackupPath))
+        var outdated = await UserVersionAsync(db, ct) < SchemaVersion;
+        if (existing && outdated && HasRoomForBackup(BackupPath))
         {
             try { await CreateBackupAsync(BackupPath, ct); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException) { }
@@ -221,6 +222,8 @@ public sealed partial class MediaCache(string databasePath, ISourceResolver? sou
         cmd.CommandText = ExclusionSchema; await cmd.ExecuteNonQueryAsync(ct);
         cmd.CommandText = ScanSchema; await cmd.ExecuteNonQueryAsync(ct);
         cmd.CommandText = OrganizationSchema; await cmd.ExecuteNonQueryAsync(ct);
+        cmd.CommandText = "SELECT (SELECT COUNT(*) FROM media)>(SELECT COUNT(*) FROM media_ids)";
+        if (outdated || Convert.ToInt64(await cmd.ExecuteScalarAsync(ct)) != 0) { cmd.CommandText = MissingIdsSql; await cmd.ExecuteNonQueryAsync(ct); }
         await using var migration = db.BeginTransaction();
         cmd.Transaction = migration;
         cmd.CommandText = BrowseDateSchema;

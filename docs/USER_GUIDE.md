@@ -14,7 +14,7 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 ## 2. How Browsing & Viewing Work
 
 - **Timeline & layouts:** Switch between **Uniform Grid**, **Adaptive** (aspect-ratio preserving), and **Moments** in **View** (the grid button). Group by Year, Month, Day, or Session, or turn off grouping cleanly.
-- **Date scrubber:** Click or drag the timeline on the right edge to jump to any month without filtering. It appears when sorting by date. To show one month or a date range only, open **Filters**.
+- **Date scrubber:** Hover, click or drag the timeline on the right edge to see every year and month and jump to one without filtering. With newest first, scroll up from there for later months and down for earlier ones. **Back to newest** returns to the top. It appears when sorting by date. To show one month or a date range only, open **Filters**.
 - **All, Photos, Videos:** Use the switch next to the title to narrow any view.
 - **Photo stacks:** Similar burst/edited shots collapse cleanly under one cover thumbnail. Click the stack badge to expand or collapse all stacked items. Note: actions triggered on a collapsed stack apply to its cover photo.
 - **Open Originals Externally (`Enter` / Double-Click):** Press `Enter` or double-click any item in the gallery (or click **Open** from a Map pin, filmstrip, or place drawer) to open the original photo or video in your preferred Windows default software. Favorites (`☆` / **Favorite**), tags (`Tags…`), move, rename (`F2`), delete (`Delete`), and metadata details work directly from gallery cards, the Selection Ribbon, and the right Details Inspector (`Open` / `Explorer` quick buttons) without an internal viewer overlay.
@@ -22,6 +22,8 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 - **Remembers where you left off:** When enabled in Settings, Luma restores your active view, filters, and scroll position on your next launch without rescanning external drives.
 
 ## 3. Organizing & Finding Media
+- **Right-click a photo:** Open, Show in Explorer, Favorite, Add to album, Tags, Copy, Move, Rename, Delete and More. The bar that appears when you select photos has the same actions in the same order.
+- **Undo (`Ctrl+Z`):** After changing favorites, tags or albums, excluding files, or moving them, choose **Undo** in the message or press `Ctrl+Z` while it is showing.
 - **Find anything:** Press `Ctrl+K` and type the name of an action, album, folder or tag. Use the arrow keys and `Enter`.
 - **Search suggestions:** Type ordinary words such as `beach`, `2024` or `large`. Pick a suggestion to turn the word into a filter.
 
@@ -31,7 +33,7 @@ Luma lets you browse photos and videos stored across your PC folders and externa
   - `folder:"2025/Trips"` `ext:dng` `-ext:avi`
   - `year:2024` `after:2024-05-01` `before:2024-06-30`
   - `is:fav`, `is:untagged`, `is:portrait`, `is:landscape`, `is:4k`, `size:>10mb`
-- **Multi-word tags & Tag Manager:** Separate multiple tags with commas (`,`) or semicolons (`;`). Spaces inside a tag name (such as `Family Trip`) are preserved cleanly. Manage, merge, rename, or delete tags globally from **More -> Manage tags...** or **Settings -> Manage tags...**.
+- **Multi-word tags & Tag Manager:** Separate multiple tags with commas (`,`) or semicolons (`;`). Spaces inside a tag name (such as `Family Trip`) are preserved cleanly. Manage, merge, rename, or delete tags globally from **... -> Tools -> Manage tags...** or **Settings -> Manage tags...**.
 - **Favorites & Virtual Albums:** Stored exclusively in Luma's local database on your PC. Drag selected items onto an album or use the **+** next to Albums without moving originals.
 - **Memories:** Surfaces media captured on this calendar day in past years (`Memory day` picker lets you explore any date).
 - **Photo Map:** Uses bundled offline vector world maps by default. Your coordinates and files never leave your PC. Extracted GPS coordinates and EXIF metadata are cached persistently in `catalog.db` (`meta_version = 2` keyed by file size and modified timestamp) and memoized in memory per catalog change, so Map View never rescans unchanged files until new or modified media arrive. Loading public OpenStreetMap street tiles requires an explicit per-session opt-in click.
@@ -43,17 +45,20 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 - **What works offline (drive unplugged):** Browsing metadata, search, filters, Memories, Map overview, viewing prepared thumbnails, and editing Favorites, tags, virtual albums, and manual map pins.
 - **What requires connecting the drive:** Opening full originals, showing in Explorer, copying, moving, renaming, undoing past moves back to that drive, deleting, and generating missing previews.
 
+- **Previews look after themselves:** While Luma is open and idle it saves missing previews, makes old large ones smaller, and removes those of deleted or changed files. Previews of unplugged drives stay. It pauses while you browse and on battery saver.
+- **Moved files are followed:** After a refresh, files you moved or renamed inside the same folder or drive keep their favorites, tags and albums.
+
 ## 5. Touching Originals & Data Safety
 
-- **Zero silent overwrites:** Copy/Move skip conflicting destination filenames by default. Review or undo recent moves from **More -> Last transfer / Undo...**.
+- **Zero silent overwrites:** Copy/Move skip conflicting destination filenames by default. Review or undo recent moves from **... -> Tools -> Last copy or move...**.
 - **Recycle Bin only:** Luma never permanently deletes files directly. Deletes route through Windows' confirmation dialog (`Delete to Recycle Bin...`).
 - **Capture-date order:** Luma reads embedded camera/container dates first (`EXIF DateTimeOriginal`, Windows `System.Photo.DateTaken`, MP4/QuickTime creation tags, `XMP CreateDate`) and falls back to the earliest valid file timestamp (`min(Created, Modified)`).
 
 ## 6. What Luma Stores on This PC
 
 By default, all Luma app data lives in `%LOCALAPPDATA%\Luma`:
-- `catalog.db` (`-wal`, `-shm`, `.bak`): Sources, indexed metadata, favorites, tags, albums, exclusions, and scan checkpoints.
-- `thumbnails\`: Bounded LRU disk cache of 256px/1024px preview files (`<hash>.thumb`). Limit is configurable from **1 to 32 GiB** in **Settings**.
+- `catalog.db` (`-wal`, `-shm`, `.bak`): Sources, indexed metadata, favorites, tags, albums, exclusions, and scan checkpoints. The `.bak` copy is made once a week and before upgrades.
+- `thumbnails\`: Small saved previews (`<hash>.thumb`, about 10 KB each). Limit is configurable from **1 to 32 GiB** in **Settings**.
 - `settings.json`: Theme, layout preferences, saved browse position, and recent search/destination history.
 - `last-transfer.json`: Summary used for **Undo move**.
 - `crash.log` & `last-error.txt`: Local diagnostic logs with personal paths automatically redacted.
@@ -71,6 +76,7 @@ To uninstall Luma cleanly, close Luma, delete the extracted Luma app folder, and
 - `Ctrl+C` / `Ctrl+X` / `Ctrl+V`: Copy, Cut, Paste originals
 - `F2` / `Delete`: Rename (or Batch Rename multiple) / Recycle Bin
 - `F5` / `Alt+Left`: Refresh / Back in browsing history
+- `Ctrl+Z`: Undo the last change while its message is showing
 - `Ctrl+B`: Shrink or expand the sidebar
 - `Home` / `End`: Jump to top or bottom of gallery
 

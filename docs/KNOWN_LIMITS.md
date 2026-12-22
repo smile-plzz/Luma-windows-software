@@ -1,13 +1,14 @@
 # Luma Known Limits
 
-Honest summary of what Luma does today, current boundaries, and platform constraints as of v0.7.0.
+Honest summary of what Luma does today, current boundaries, and platform constraints as of v0.9.0.
 
 ## Platform & Distribution
 - **Windows x64 only:** Requires Windows 10 version 2004 (build 19041) or later, or Windows 11 on `x64`. `ARM64`, macOS, and Linux desktop UI builds are not supported.
 - **Unsigned portable binary:** Triggering Windows Defender SmartScreen on first download is expected until an Authenticode signing decision (`D-2`) is made. Always extract the entire ZIP to a writable folder and verify `SHA256SUMS.txt`.
 
 ## Scanning & External Changes
-- **Explicit Refresh for external drives:** Folders on internal drives update by themselves while Luma is open. Luma does not run a permanent NTFS/USN filesystem watcher across external drives in the background. Files added, renamed, or deleted outside Luma appear after clicking **Refresh library** (and moved files can reconcile via saved size/timestamp heuristics).
+- **Explicit Refresh for external drives:** Folders on internal drives update by themselves while Luma is open. Luma does not run a permanent NTFS/USN filesystem watcher across external drives in the background. Files added, renamed, or deleted outside Luma appear after choosing **More -> Refresh**.
+- **Moved files:** A file moved or renamed outside Luma keeps its favorite, tags, albums and preview when it stays in the same registered folder or drive and its size and time point to one clear match. Several files with the same size and time that were all renamed cannot be told apart and are treated as new. Moves between two registered drives made outside Luma are also treated as new; use **Move** in Luma for those.
 - **OneDrive / Cloud placeholders skipped:** Offline cloud-only reparse/placeholder files are intentionally skipped during scans so indexing never forces accidental cloud downloads.
 - **Symlinks & junction points skipped:** Prevents directory loops and duplicate indexing.
 
@@ -17,8 +18,8 @@ Honest summary of what Luma does today, current boundaries, and platform constra
 - **Embedded GPS/EXIF tolerance:** Exif/QuickTime/XMP metadata extraction runs read-only and skips corrupt files safely; capture dates outside valid calendar bounds fall back to earliest valid filesystem timestamps (`D-12`).
 
 ## Offline Browsing & Cache Bounds
-- **Offline previews must be prepared or viewed first:** Unplugging a drive keeps catalog metadata (`name`, `folder`, `date`, `tags`, `favorites`, `albums`) readable, plus thumbnails that were previously viewed or generated via **Storage & previews -> Repair missing previews**.
-- **Single global cache ceiling (LRU):** Cached `.thumb` previews live inside `%LOCALAPPDATA%\Luma\thumbnails` up to the configured 1 to 32 GiB ceiling (applied on next launch). Once the limit is reached, the oldest unused thumbnails are evicted first, including offline previews if space is needed.
+- **Offline previews need time to build:** Luma saves previews in the background while the drive is connected and Luma is open but idle. A large library can take many hours, spread over several sessions. Unplugging a drive keeps names, folders, dates, tags, favorites and albums readable, plus every preview saved so far. **Settings -> Storage -> Repair missing previews** does it right away.
+- **Single global cache ceiling (LRU):** Cached `.thumb` previews live inside `%LOCALAPPDATA%\Luma\thumbnails` up to the configured 1 to 32 GiB ceiling (applied right away). Background work stops when the limit is reached; previews made while browsing then replace the ones not looked at for longest, including offline ones. Expect about 10 KB per photo.
 - **500 MB low-disk safety floor:** Generating new previews pauses below 500 MB free space on the cache drive; already-cached thumbnails still render cleanly.
 
 ## Original-File & Stack Operations
