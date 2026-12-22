@@ -435,12 +435,13 @@ public sealed partial class MainWindow
 
     private async Task OpenDuplicatesFinder()
     {
+        var source = SelectedSource;
         try
         {
             await RunLockedAsync(
                 "Scanning for duplicates",
                 "Comparing file sizes and computing content hashes for matching candidates…",
-                async (_, ct) => duplicates = await Task.Run(() => catalog.FindDuplicatesAsync(SelectedSource, ct), ct),
+                async (_, ct) => duplicates = await Task.Run(() => catalog.FindDuplicatesAsync(source, ct), ct),
                 cancellable: true);
         }
         catch (OperationCanceledException) { Notify("Duplicate scan cancelled. No files were changed."); return; }
