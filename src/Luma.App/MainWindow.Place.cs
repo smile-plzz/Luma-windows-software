@@ -49,7 +49,7 @@ public sealed partial class MainWindow
             UpdateHeading();
             MemoryDate.Visibility = IsMemories ? Visibility.Visible : Visibility.Collapsed;
             ClearDateRange();
-            if (settings.SortIndex is 0 or 1 or 4 && DateTime.TryParseExact(previous.Month + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var month))
+            if (DateTime.TryParseExact(previous.Month + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var month))
                 SetMonth(month);
         }
         finally { restoringPlace = false; ready = true; }
@@ -115,7 +115,7 @@ public sealed partial class MainWindow
             UpdateHeading();
             MemoryDate.Visibility=IsMemories ? Visibility.Visible : Visibility.Collapsed;
             if(IsMemories) { MemoryDate.MaxDate=DateTimeOffset.Now; MemoryDate.Date=DateTime.TryParse(place.MemoryDay,out var day) && day<=DateTime.Today ? new DateTimeOffset(day) : DateTimeOffset.Now; }
-            if(settings.SortIndex is 0 or 1 or 4 && DateTime.TryParseExact(place.Month+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var month) && month.Year<9999)
+            if(DateTime.TryParseExact(place.Month+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var month) && month.Year<9999)
                 SetMonth(month);
             int offset=0;
             if(place.AnchorSource is not null && place.AnchorPath is not null)
