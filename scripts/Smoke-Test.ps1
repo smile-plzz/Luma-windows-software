@@ -428,6 +428,8 @@ try {
     (Wait-Pattern 'Settings' 'Invoke').Invoke()
     (Find-Id 'ThemeSelector').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Pattern 'Dark' 'SelectionItem').Select()
+    # The open dropdown hides the page from UI Automation until it has closed.
+    Wait-Control 'Back to library' | Out-Null
     Close-Page
     Start-Sleep -Seconds 2
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/dark-gallery.png')
