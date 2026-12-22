@@ -675,7 +675,7 @@ try {
             Send-Keystroke '{TAB}'
             $focused=[System.Windows.Automation.AutomationElement]::FocusedElement.Current
             if ($focused.ProcessId -ne $process.Id) { throw 'Tab left the Luma window.' }
-            $visited+="$($focused.ControlType.ProgrammaticName) | $($focused.AutomationId) | $($focused.Name)"
+            $visited+="$($focused.ControlType.ProgrammaticName) | $($focused.AutomationId) | $(if (!$focused.Name -and $focused.NativeWindowHandle) { "(native window $($focused.ClassName))" } else { $focused.Name })"
         }
         $visited | Set-Content artifacts/qa/keyboard-walk.txt
         if ($visited | Where-Object { $_ -match '\| $' }) { throw 'A control reached with Tab has no accessible name. See keyboard-walk.txt.' }
