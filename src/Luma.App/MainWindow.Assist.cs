@@ -225,20 +225,11 @@ public sealed partial class MainWindow
     private async Task RefreshInPlace()
     {
         var (card, inset) = VisibleAnchor();
-        var scroll = settings.LayoutMode == "Uniform" ? galleryScroll : adaptiveScroll;
-        if (card is null || loadedStart == 0 && (scroll?.VerticalOffset ?? 0) < 40) { await Refresh(); return; }
+        if (card is null || startReached && (GalleryScroll?.VerticalOffset ?? 0) < 40) { await Refresh(); return; }
         var media = card.Item.Media;
         var query = CurrentQuery();
-        var position = await Task.Run(() => catalog.LocateAsync(query, media.SourceId, media.RelativePath));
-        if (position is not int found) { await Refresh(); return; }
-        restoringPlace = true;
-        try
-        {
-            await RefreshGallery(false, Math.Max(0, found - 60));
-            var anchor = cards.FirstOrDefault(c => c.Item.Media.SourceId == media.SourceId && c.Item.Media.RelativePath == media.RelativePath);
-            if (anchor is not null) await PositionAnchor(anchor, inset);
-        }
-        finally { restoringPlace = false; }
+        var place = await Task.Run(() => catalog.CursorForAsync(query, media.SourceId, media.RelativePath));
+        await RefreshGallery(false, place is null ? null : new(place, inset), keepVisible: true);
     }
 
     // ---- First run -----------------------------------------------------------------------

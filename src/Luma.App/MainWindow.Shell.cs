@@ -32,6 +32,7 @@ public sealed partial class MainWindow
         }
         scrubberTimer.Tick += (_, _) => { scrubberTimer.Stop(); UpdateScrubberPosition(); };
         toastTimer.Tick += (_, _) => HideToast();
+        resizeTimer.Tick += ResizeSettled;
         Root.SizeChanged += (_, e) =>
         {
             if (e.NewSize.Width >= NarrowWindow) narrowSidebarOpen = false;
@@ -275,14 +276,14 @@ public sealed partial class MainWindow
 
     // ---- Date scrubber -------------------------------------------------------------------
 
-    private bool ScrubberApplies => !IsMemories && !settings.FavoritesFirst && settings.SortIndex is (0 or 1 or 4) && fromTicks is null && beforeTicks is null;
+    private bool ScrubberApplies => !IsMemories && settings.SortIndex is (0 or 1 or 4);
 
     private void UpdateScrubber()
     {
         var show = ScrubberApplies && monthBuckets.Count > 1;
         Scrubber.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
-        Scrubber.SetMonths(settings.Descending ? monthBuckets : monthBuckets.Reverse().ToArray());
+        Scrubber.SetMonths(TimelinePosition.Years(monthBuckets, settings.Descending));
         ScheduleScrubberUpdate();
     }
 
@@ -293,6 +294,7 @@ public sealed partial class MainWindow
 
     private void UpdateScrubberPosition()
     {
+        UpdateBackToStart();
         if (Scrubber.Visibility == Visibility.Visible && VisibleAnchor().Card is MediaCard card)
             Scrubber.SetCurrent(MonthOf(card));
     }
@@ -300,27 +302,6 @@ public sealed partial class MainWindow
     private static string MonthOf(MediaCard card) => card.Date.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
 
     private async void ScrubberMonthInvoked(object? sender, MonthBucket month) => await Guard(() => JumpToMonth(month));
-
-    /// <summary>Scrolls the whole timeline to a month, loading a window around it only when needed.</summary>
-    private async Task JumpToMonth(MonthBucket month)
-    {
-        if (!ready || restoringPlace || loading) return;
-        var index = -1;
-        for (var i = 0; i < cards.Count; i++) if (MonthOf(cards[i]) == month.Month) { index = i; break; }
-        // The first loaded card only marks the start of its month when nothing earlier is missing.
-        if (index > 0 || (index == 0 && loadedStart == 0))
-        {
-            restoringPlace = true;
-            try { await PositionAnchor(cards[index], 52); }
-            finally { restoringPlace = false; }
-            SchedulePlaceSave();
-        }
-        else if (TimelinePosition.OffsetOf(monthBuckets, month.Month, settings.Descending) is long offset)
-        {
-            await RefreshGallery(true, (int)Math.Min(offset, int.MaxValue));
-        }
-        ScheduleScrubberUpdate();
-    }
 
     // ---- Toasts --------------------------------------------------------------------------
 

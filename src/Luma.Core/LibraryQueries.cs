@@ -57,7 +57,12 @@ public sealed record LibraryQuery(
     long? MaxLength = null,
     bool HasGpsOnly = false,
     GeoBounds? MapBounds = null,
-    string? LocationOriginFilter = null);
+    string? LocationOriginFilter = null,
+    // Reads the page that ends just before the cursor, or the last page when there is no cursor.
+    // Items still come back in display order.
+    bool Backward = false,
+    // Starts a forward page with the cursor's own item instead of the one after it.
+    bool Inclusive = false);
 
 public sealed record MonthBucket(string Month, long Count)
 {
@@ -65,7 +70,11 @@ public sealed record MonthBucket(string Month, long Count)
     public override string ToString() => $"{Label} · {Count:N0}";
 }
 public sealed record LibraryItem(CachedMedia Media, bool Favorite, string Tags, string Id = "", MediaMetadata? Metadata = null);
-public sealed record LibraryPage(IReadOnlyList<LibraryItem> Items, long Total, GalleryCursor? Next = null);
+public sealed record LibraryPage(IReadOnlyList<LibraryItem> Items, long Total, GalleryCursor? Next = null)
+{
+    /// <summary>One cursor per item, so a caller can continue from any of them.</summary>
+    public IReadOnlyList<GalleryCursor> Cursors { get; init; } = Array.Empty<GalleryCursor>();
+}
 
 internal sealed record ParsedSearchTokens(
     string Text,
@@ -586,12 +595,13 @@ public sealed partial class MediaCache
         }
         if (query.Cursor is not null)
         {
-            var cmpEq = descending ? "<=" : ">=";
-            var cmpStrict = descending ? "<" : ">";
-            var tieClause = $"({value} {cmpEq} $cursor AND ({value} {cmpStrict} $cursor OR ({value}=$cursor AND (m.source_id>$cs OR (m.source_id=$cs AND m.relative_path>$cp)))))";
+            var cmpStrict = descending != query.Backward ? "<" : ">";
+            var side = query.Backward ? "<" : ">";
+            var pathSide = query.Inclusive ? side + "=" : side;
+            var tieClause = $"({value} {cmpStrict}= $cursor AND ({value} {cmpStrict} $cursor OR ({value}=$cursor AND (m.source_id{side}$cs OR (m.source_id=$cs AND m.relative_path{pathSide}$cp)))))";
             if (query.FavoritesFirst && query.Cursor.Favorite is int cfav)
             {
-                from += $" AND (COALESCE(a.favorite,0) < $cfav OR (COALESCE(a.favorite,0) = $cfav AND {tieClause}))";
+                from += $" AND (COALESCE(a.favorite,0) {(query.Backward ? ">" : "<")} $cfav OR (COALESCE(a.favorite,0) = $cfav AND {tieClause}))";
                 cmd.Parameters.AddWithValue("$cfav", cfav);
             }
             else
@@ -607,25 +617,24 @@ public sealed partial class MediaCache
             cmd.Parameters.AddWithValue("$cursor", cursorParam);
             cmd.Parameters.AddWithValue("$cs", query.Cursor.SourceId); cmd.Parameters.AddWithValue("$cp", query.Cursor.RelativePath);
         }
-        var favOrder = query.FavoritesFirst ? "COALESCE(a.favorite,0) DESC, " : "";
+        var favOrder = query.FavoritesFirst ? "COALESCE(a.favorite,0) " + (query.Backward ? "ASC, " : "DESC, ") : "";
+        var tieOrder = query.Backward ? " DESC" : "";
         cmd.CommandText =
             "SELECT " + ItemColumnsSql + "," + value + " " +
-            from + " ORDER BY " + favOrder + value + (descending ? " DESC" : " ASC") +
-            (query.Sort == MediaSort.Captured && !query.FavoritesFirst ? ",b.source_id,b.relative_path" : ",m.source_id,m.relative_path") +
+            from + " ORDER BY " + favOrder + value + (descending != query.Backward ? " DESC" : " ASC") +
+            (query.Sort == MediaSort.Captured && !query.FavoritesFirst ? $",b.source_id{tieOrder},b.relative_path{tieOrder}" : $",m.source_id{tieOrder},m.relative_path{tieOrder}") +
             " LIMIT $limit OFFSET $offset";
         cmd.Parameters.AddWithValue("$limit", query.Limit); cmd.Parameters.AddWithValue("$offset", query.Cursor is null ? query.Offset : 0);
-        var roots = new Dictionary<string, bool>(); var items = new List<LibraryItem>(); GalleryCursor? next = null;
+        var roots = new Dictionary<string, bool>(); var items = new List<LibraryItem>(); var cursors = new List<GalleryCursor>();
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
             items.Add(ReadLibraryItemRow(r, roots));
-            var cursorRaw = query.Sort == MediaSort.Duration
-                ? Convert.ToDouble(r.GetValue(24), CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture)
-                : Convert.ToString(r.GetValue(24), CultureInfo.InvariantCulture)!;
             var last = items[^1].Media;
-            next = new(cursorRaw, last.SourceId, last.RelativePath, query.FavoritesFirst ? (items[^1].Favorite ? 1 : 0) : null);
+            cursors.Add(new(CursorValue(query.Sort, r.GetValue(24)), last.SourceId, last.RelativePath, query.FavoritesFirst ? (items[^1].Favorite ? 1 : 0) : null));
         }
-        return new(items, total, next);
+        if (query.Backward) { items.Reverse(); cursors.Reverse(); }
+        return new(items, total, cursors.Count > 0 ? cursors[^1] : null) { Cursors = cursors };
     }
 
     private const string ItemColumnsSql =
@@ -886,7 +895,7 @@ public sealed partial class MediaCache
         long upperExclusive = long.MaxValue;
         while (true)
         {
-            if (buckets.Count >= 120) return null;
+            if (buckets.Count >= 1200) return null;
             pProbeUpper.Value = upperExclusive;
             var obj = await probeCmd.ExecuteScalarAsync(ct);
             if (obj is null or DBNull) return buckets;

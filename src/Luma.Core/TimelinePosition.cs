@@ -1,21 +1,33 @@
+using System.Globalization;
+
 namespace Luma.Core;
 
-/// <summary>Maps a month in the date scrubber to a position in the date-sorted result set.</summary>
+/// <summary>One year on the date scrubber, with its months in the same order as the gallery.</summary>
+public sealed record TimelineYear(string Year, IReadOnlyList<MonthBucket> Months)
+{
+    public long Count => Months.Sum(m => m.Count);
+}
+
+/// <summary>Maps months in the date scrubber to positions in the date-sorted gallery.</summary>
 public static class TimelinePosition
 {
     /// <summary>
-    /// Number of items sorted before <paramref name="month"/>, or null when the month is not listed.
-    /// Buckets are newest first, as returned by MonthBucketsAsync.
+    /// Where a month begins in a gallery sorted by date. Everything after this place belongs to the
+    /// month or comes later in the scroll order; everything before it comes earlier.
     /// </summary>
-    public static long? OffsetOf(IReadOnlyList<MonthBucket> newestFirst, string month, bool descending)
+    public static GalleryCursor Seek(string month, bool descending, bool favoritesFirst = false)
     {
-        long before = 0;
-        for (var step = 0; step < newestFirst.Count; step++)
-        {
-            var bucket = newestFirst[descending ? step : newestFirst.Count - 1 - step];
-            if (string.Equals(bucket.Month, month, StringComparison.Ordinal)) return before;
-            before += bucket.Count;
-        }
-        return null;
+        var start = DateTime.ParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var edge = descending ? start.AddMonths(1) : start;
+        var ticks = DateTime.SpecifyKind(edge, DateTimeKind.Local).ToUniversalTime().Ticks - (descending ? 1 : 0);
+        // Empty names sort before every real item, so items on the exact edge stay inside the month.
+        return new(ticks.ToString(CultureInfo.InvariantCulture), "", "", favoritesFirst ? 0 : null);
     }
+
+    /// <summary>Groups months into years. Buckets are newest first, as returned by MonthBucketsAsync.</summary>
+    public static IReadOnlyList<TimelineYear> Years(IReadOnlyList<MonthBucket> newestFirst, bool descending) =>
+        (descending ? newestFirst : newestFirst.Reverse())
+            .GroupBy(m => m.Month[..4])
+            .Select(g => new TimelineYear(g.Key, g.ToArray()))
+            .ToArray();
 }

@@ -6,6 +6,7 @@ Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class WindowTools {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 }
 "@
@@ -106,17 +107,76 @@ Wait-Control "Scan complete: $(262 + $n) media files. Metadata saved. Navigate o
 Open-ByKeyboard 'natural proportions' ''
 Set-SortOrder 'Date modified'
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop | Out-Null } catch { "Display stays as is: $_" | Set-Content (Join-Path $checks 'display.txt') }
-function Save-Window([string]$Name) {
-    Start-Sleep -Milliseconds 900
+function Get-WindowPicture {
     $r = $window.Current.BoundingRectangle
     $bitmap = [System.Drawing.Bitmap]::new([int]$r.Width, [int]$r.Height)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
     $dc = $graphics.GetHdc()
     [WindowTools]::PrintWindow($handle, $dc, 2) | Out-Null
-    $graphics.ReleaseHdc($dc)
-    $bitmap.Save((Join-Path $checks "$Name.png"))
-    $graphics.Dispose(); $bitmap.Dispose()
+    $graphics.ReleaseHdc($dc); $graphics.Dispose()
+    return $bitmap
 }
+function Save-Window([string]$Name) {
+    Start-Sleep -Milliseconds 900
+    $bitmap = Get-WindowPicture
+    $bitmap.Save((Join-Path $checks "$Name.png")); $bitmap.Dispose()
+}
+function Assert-NoBlankTiles([string]$When) {
+    # Fixture pictures are strong gradients. A tile without its picture is one flat colour.
+    for ($try = 0; $try -lt 12; $try++) {
+        Start-Sleep -Milliseconds 500
+        $origin = $window.Current.BoundingRectangle; $view = (Find-Id 'MediaGrid').Current.BoundingRectangle
+        $bitmap = Get-WindowPicture
+        $checked = 0; $blank = @()
+        foreach ($tile in Get-Tiles) {
+            try { $name = $tile.Current.Name; $r = $tile.Current.BoundingRectangle } catch { continue }
+            if ($name -notlike 'fixture*' -or $r.IsEmpty -or $r.Y -lt $view.Y -or $r.Bottom -gt $view.Bottom) { continue }
+            $checked++
+            $values = @(foreach ($across in 0.15, 0.5, 0.85) { $c = $bitmap.GetPixel([int]($r.X - $origin.X + $r.Width * $across), [int]($r.Y - $origin.Y + $r.Height * 0.2)); $c.R; })
+            $range = $values | Measure-Object -Minimum -Maximum
+            if ($range.Maximum - $range.Minimum -lt 20) { $blank += $name }
+        }
+        if ($checked -ge 6 -and !$blank.Count) { $bitmap.Dispose(); return "PASS: $When, $checked pictures shown" }
+        if ($try -eq 11) { $bitmap.Save((Join-Path $checks 'blank-tiles.png')) }
+        $bitmap.Dispose()
+    }
+    throw "$When left $($blank.Count) of $checked tiles without a picture: $($blank -join ', ')"
+}
+
+Write-SmokeStep 'Pictures stay after resizing, opening Details and loading more'
+Reset-View
+Set-SortOrder 'Date taken'
+$shown = @()
+foreach ($layout in 'uniform grid','natural proportions') {
+    Open-ByKeyboard $layout ''
+    foreach ($size in @(1024,768), @(1900,1000), @(1100,900), @(1900,1000)) {
+        [WindowTools]::SetWindowPos($handle, [IntPtr]::Zero, 0, 0, $size[0], $size[1], 0x14) | Out-Null
+        $shown += Assert-NoBlankTiles "$layout at $($size -join ' x ')"
+    }
+    Open-ByKeyboard 'show or hide details' ''
+    $shown += Assert-NoBlankTiles "$layout with Details"
+    Open-ByKeyboard 'show or hide details' ''
+    $shown += Assert-NoBlankTiles "$layout after Details"
+    $list = (Find-Id 'MediaGrid').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    for ($s = 0; $s -lt 5; $s++) { $list.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount, [System.Windows.Automation.ScrollAmount]::LargeIncrement); Start-Sleep -Milliseconds 300 }
+    $shown += Assert-NoBlankTiles "$layout after scrolling"
+    $list.SetScrollPercent(-1, 0)
+}
+$shown | Set-Content (Join-Path $checks 'pictures-shown.txt')
+
+Write-SmokeStep 'Choosing a month with the mouse'
+$bar = (Wait-Control 'Date scrubber').Current.BoundingRectangle
+[WindowTools]::SetCursorPos([int]($bar.X + $bar.Width / 2), [int]($bar.Y + 30)) | Out-Null
+Start-Sleep -Milliseconds 300
+[WindowTools]::SetCursorPos([int]($bar.X + $bar.Width / 2), [int]($bar.Y + 34)) | Out-Null
+Wait-Control 'August 2026, 31 items' | Out-Null
+Save-Window 'month-panel'
+Invoke-Control 'August 2026, 31 items'
+Start-Sleep -Seconds 1
+if ((Wait-Control 'fixture030.bmp').Current.IsOffscreen) { throw 'Choosing August 2026 did not show it.' }
+[WindowTools]::SetCursorPos(5, 5) | Out-Null
+(Wait-Pattern 'Date scrubber' 'RangeValue').SetValue(0)
+
 foreach ($theme in 'light','dark','contrast') {
     if ($theme -eq 'contrast') { [ContrastTheme]::Set($true); Start-Sleep -Seconds 5 } else { Open-ByKeyboard "theme: $theme" '' }
     try {

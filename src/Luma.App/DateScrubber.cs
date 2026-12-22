@@ -11,19 +11,26 @@ using Windows.System;
 namespace Luma.App;
 
 /// <summary>
-/// A slim timeline beside the gallery. Hover to preview a month, click or drag to jump there.
-/// Keyboard: Up and Down move by month, Page Up and Page Down by year, Enter jumps.
+/// Every year beside the gallery. Point at a year or click it to choose one of its months; drag along
+/// the years to move through all months. Keyboard: Up and Down move by month, Page Up and Page Down by
+/// year, Enter goes there.
 /// </summary>
 public sealed partial class DateScrubber : UserControl
 {
-    private const double Edge = 16, LabelHeight = 20;
-    private readonly Canvas canvas = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
-    private readonly Border marker = new() { Width = 20, Height = 3, CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
+    private const double Edge = 12, LabelHeight = 16, MaxBand = 48, DragStart = 6;
+    private readonly Canvas canvas = new();
+    private readonly Canvas rail = new() { Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+    private readonly Border marker = new() { Width = 3, Height = 14, CornerRadius = new CornerRadius(1.5), IsHitTestVisible = false };
     private readonly Border bubble = new() { Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly TextBlock bubbleText = new() { FontSize = LumaType.Caption };
+    private readonly Border panel = new() { Padding = new Thickness(12), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
+    private readonly DispatcherTimer closeTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
+    private readonly Dictionary<string, TextBlock> labels = new();
+    private IReadOnlyList<TimelineYear> years = Array.Empty<TimelineYear>();
     private IReadOnlyList<MonthBucket> months = Array.Empty<MonthBucket>();
-    private int current = -1, preview = -1;
-    private bool dragging;
+    private int current = -1, preview = -1, openYear = -1;
+    private bool pressed, dragging;
+    private double pressedAt;
 
     public event EventHandler<MonthBucket>? MonthInvoked;
 
@@ -33,22 +40,47 @@ public sealed partial class DateScrubber : UserControl
         IsTabStop = true;
         UseSystemFocusVisuals = true;
         AutomationProperties.SetName(this, "Date scrubber");
-        AutomationProperties.SetHelpText(this, "Jump to a month. Use the arrow keys, then Enter.");
+        AutomationProperties.SetHelpText(this, "Go to a month. Up and Down move by month, Page Up and Page Down by year, Enter goes there.");
         bubble.Child = bubbleText;
         Content = canvas;
+        canvas.Children.Add(rail);
+        canvas.Children.Add(panel);
+        canvas.Children.Add(bubble);
         SizeChanged += (_, _) => Draw();
-        ActualThemeChanged += (_, _) => Draw();
-        PointerMoved += (_, e) => ShowPreview(IndexAt(e.GetCurrentPoint(canvas).Position.Y));
-        PointerPressed += (_, e) => { dragging = CapturePointer(e.Pointer); ShowPreview(IndexAt(e.GetCurrentPoint(canvas).Position.Y)); };
-        PointerReleased += (_, e) =>
+        ActualThemeChanged += (_, _) => { ClosePanel(); Draw(); };
+
+        rail.PointerMoved += (_, e) =>
         {
-            if (!dragging) return;
-            dragging = false;
-            ReleasePointerCapture(e.Pointer);
-            Invoke(IndexAt(e.GetCurrentPoint(canvas).Position.Y));
+            var y = e.GetCurrentPoint(rail).Position.Y;
+            if (pressed && !dragging && Math.Abs(y - pressedAt) >= DragStart) { dragging = true; ClosePanel(); }
+            if (dragging) ShowPreview(MonthAt(y));
+            else if (!pressed && e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch) OpenPanel(YearAt(y));
         };
-        PointerExited += (_, _) => { if (!dragging) HidePreview(); };
-        PointerCaptureLost += (_, _) => { dragging = false; HidePreview(); };
+        rail.PointerPressed += (_, e) =>
+        {
+            pressedAt = e.GetCurrentPoint(rail).Position.Y;
+            pressed = rail.CapturePointer(e.Pointer);
+            e.Handled = true;
+        };
+        rail.PointerReleased += (_, e) =>
+        {
+            if (!pressed) return;
+            var y = e.GetCurrentPoint(rail).Position.Y;
+            var month = dragging ? MonthAt(y) : -1;
+            var year = dragging ? -1 : YearAt(y);
+            pressed = dragging = false;
+            rail.ReleasePointerCapture(e.Pointer);
+            HidePreview();
+            if (month >= 0) Invoke(month);
+            else if (year >= 0) { OpenPanel(year); Invoke(FirstMonthOf(year)); }
+            e.Handled = true;
+        };
+        rail.PointerCaptureLost += (_, _) => { pressed = dragging = false; HidePreview(); };
+        rail.PointerExited += (_, _) => closeTimer.Start();
+        rail.PointerEntered += (_, _) => closeTimer.Stop();
+        panel.PointerEntered += (_, _) => closeTimer.Stop();
+        panel.PointerExited += (_, _) => closeTimer.Start();
+        closeTimer.Tick += (_, _) => { closeTimer.Stop(); ClosePanel(); };
         LostFocus += (_, _) => HidePreview();
         KeyDown += OnKeyDown;
     }
@@ -57,13 +89,16 @@ public sealed partial class DateScrubber : UserControl
     internal int CurrentIndex => Math.Max(0, current);
     internal string CurrentLabel => current >= 0 && current < months.Count ? months[current].Label : "";
 
-    /// <summary>Months in the same order as the gallery, first at the top.</summary>
-    public void SetMonths(IReadOnlyList<MonthBucket> value)
+    /// <summary>Years and months in the same order as the gallery, first at the top.</summary>
+    public void SetMonths(IReadOnlyList<TimelineYear> value)
     {
-        if (months.SequenceEqual(value)) return;
-        months = value;
+        var flat = value.SelectMany(y => y.Months).ToArray();
+        if (months.SequenceEqual(flat)) return;
+        years = value;
+        months = flat;
         current = -1;
         HidePreview();
+        ClosePanel();
         Draw();
     }
 
@@ -72,6 +107,7 @@ public sealed partial class DateScrubber : UserControl
         for (var i = 0; i < months.Count; i++)
         {
             if (months[i].Month != month) continue;
+            if (current == i) return;
             current = i;
             PlaceMarker();
             return;
@@ -86,14 +122,34 @@ public sealed partial class DateScrubber : UserControl
         MonthInvoked?.Invoke(this, months[index]);
     }
 
-    private double Y(int index) => months.Count < 2 ? Edge : Edge + index * Math.Max(0, ActualHeight - 2 * Edge) / (months.Count - 1);
+    // ---- Positions -----------------------------------------------------------------------
 
-    private int IndexAt(double y)
+    private double Band => years.Count == 0 ? 0 : Math.Min(MaxBand, Math.Max(1, ActualHeight - 2 * Edge) / years.Count);
+
+    private int YearAt(double y) => years.Count == 0 ? -1 : Math.Clamp((int)((y - Edge) / Band), 0, years.Count - 1);
+
+    private int FirstMonthOf(int year) => years.Take(year).Sum(y => y.Months.Count);
+
+    private int MonthAt(double y)
     {
-        if (months.Count == 0) return -1;
-        var span = Math.Max(1, ActualHeight - 2 * Edge);
-        return (int)Math.Clamp(Math.Round((y - Edge) / span * (months.Count - 1)), 0, months.Count - 1);
+        var year = YearAt(y);
+        if (year < 0) return -1;
+        var inside = Math.Clamp((y - Edge - year * Band) / Band, 0, 0.999);
+        return FirstMonthOf(year) + (int)(inside * years[year].Months.Count);
     }
+
+    private double YOf(int index)
+    {
+        for (var year = 0; year < years.Count; year++)
+        {
+            var count = years[year].Months.Count;
+            if (index < count) return Edge + (year + (index + 0.5) / count) * Band;
+            index -= count;
+        }
+        return Edge;
+    }
+
+    // ---- Drawing -------------------------------------------------------------------------
 
     private static Brush ThemeBrush(FrameworkElement owner, string key)
     {
@@ -105,36 +161,38 @@ public sealed partial class DateScrubber : UserControl
 
     private void Draw()
     {
-        canvas.Children.Clear();
-        if (months.Count == 0 || ActualHeight <= 0) return;
-        var lastLabel = double.NegativeInfinity;
-        var lastDot = double.NegativeInfinity;
-        for (var i = 0; i < months.Count; i++)
+        rail.Children.Clear();
+        labels.Clear();
+        rail.Width = Width;
+        rail.Height = ActualHeight;
+        if (years.Count == 0 || ActualHeight <= 0) return;
+        // A short window shows some years as dots. They still open when pointed at.
+        var every = Math.Max(1, (int)Math.Ceiling((LabelHeight - 1) / Band));
+        for (var i = 0; i < years.Count; i++)
         {
-            var y = Y(i);
-            var year = months[i].Month[..4];
-            var startsYear = i == 0 || months[i - 1].Month[..4] != year;
-            if (startsYear && y - lastLabel >= LabelHeight)
+            var middle = Edge + (i + 0.5) * Band;
+            if (i % every == 0)
             {
-                var label = new TextBlock { Text = year, FontSize = LumaType.Caption, Opacity = 0.72, Width = Width - 4, TextAlignment = TextAlignment.Center, IsHitTestVisible = false };
-                Canvas.SetTop(label, y - LabelHeight / 2 + 2);
-                canvas.Children.Add(label);
-                lastLabel = lastDot = y;
+                var label = new TextBlock { Text = years[i].Year, FontSize = LumaType.Caption, Opacity = 0.72, Width = Width - 4, TextAlignment = TextAlignment.Center, IsHitTestVisible = false };
+                Canvas.SetTop(label, middle - LabelHeight / 2);
+                rail.Children.Add(label);
+                labels[years[i].Year] = label;
             }
-            else if (y - lastLabel >= LabelHeight * 0.7 && y - lastDot >= 8)
+            else if (Band >= 5)
             {
                 var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 3, Height = 3, Fill = Foreground, Opacity = 0.35, IsHitTestVisible = false };
                 Canvas.SetLeft(dot, Width / 2 - 3.5);
-                Canvas.SetTop(dot, y - 1.5);
-                canvas.Children.Add(dot);
-                lastDot = y;
+                Canvas.SetTop(dot, middle - 1.5);
+                rail.Children.Add(dot);
             }
         }
         marker.Background = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
-        canvas.Children.Add(marker);
-        bubble.Background = ThemeBrush(this, "LumaElevatedSurface");
-        bubble.BorderBrush = ThemeBrush(this, "LumaCardBorder");
-        canvas.Children.Add(bubble);
+        rail.Children.Add(marker);
+        foreach (var surface in new[] { bubble, panel })
+        {
+            surface.Background = ThemeBrush(this, "LumaElevatedSurface");
+            surface.BorderBrush = ThemeBrush(this, "LumaCardBorder");
+        }
         PlaceMarker();
     }
 
@@ -142,20 +200,23 @@ public sealed partial class DateScrubber : UserControl
     {
         marker.Visibility = current >= 0 ? Visibility.Visible : Visibility.Collapsed;
         if (current < 0) return;
-        Canvas.SetLeft(marker, Width / 2 - marker.Width / 2 - 2);
-        // Sits just under a year label instead of striking through it.
-        Canvas.SetTop(marker, Y(current) + LabelHeight / 2 - 1);
+        Canvas.SetLeft(marker, 1);
+        Canvas.SetTop(marker, YOf(current) - marker.Height / 2);
+        foreach (var (year, label) in labels)
+        {
+            var here = months[current].Month.StartsWith(year, StringComparison.Ordinal);
+            label.Opacity = here ? 1 : 0.72;
+            label.FontWeight = here ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+        }
     }
 
     private void ShowPreview(int index)
     {
-        if (index < 0) return;
+        if (index < 0 || index >= months.Count) return;
         preview = index;
         bubbleText.Text = $"{months[index].Label} · {months[index].Count:N0}";
         bubble.Visibility = Visibility.Visible;
-        bubble.Measure(new global::Windows.Foundation.Size(320, 80));
-        Canvas.SetLeft(bubble, -bubble.DesiredSize.Width - 4);
-        Canvas.SetTop(bubble, Math.Clamp(Y(index) - bubble.DesiredSize.Height / 2, 0, Math.Max(0, ActualHeight - bubble.DesiredSize.Height)));
+        PlaceBeside(bubble, YOf(index), 4);
     }
 
     private void HidePreview()
@@ -164,19 +225,82 @@ public sealed partial class DateScrubber : UserControl
         bubble.Visibility = Visibility.Collapsed;
     }
 
+    private void PlaceBeside(Border surface, double y, double gap)
+    {
+        surface.Measure(new global::Windows.Foundation.Size(400, 400));
+        Canvas.SetLeft(surface, -surface.DesiredSize.Width - gap);
+        Canvas.SetTop(surface, Math.Clamp(y - surface.DesiredSize.Height / 2, 0, Math.Max(0, ActualHeight - surface.DesiredSize.Height)));
+    }
+
+    // ---- Months of a year ----------------------------------------------------------------
+
+    private void OpenPanel(int year)
+    {
+        closeTimer.Stop();
+        if (year < 0 || (year == openYear && panel.Visibility == Visibility.Visible)) return;
+        openYear = year;
+        var data = years[year];
+        var content = new StackPanel { Spacing = 8 };
+        var title = new Grid();
+        title.Children.Add(new TextBlock { Text = data.Year, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        title.Children.Add(new TextBlock { Text = $"{data.Count:N0} {(data.Count == 1 ? "item" : "items")}", FontSize = LumaType.Caption, Opacity = 0.65, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        content.Children.Add(title);
+        var grid = new Grid { ColumnSpacing = 4, RowSpacing = 4 };
+        for (var c = 0; c < 4; c++) grid.ColumnDefinitions.Add(new() { Width = new GridLength(64) });
+        for (var r = 0; r < 3; r++) grid.RowDefinitions.Add(new());
+        for (var m = 0; m < 12; m++)
+        {
+            var month = data.Months.FirstOrDefault(b => b.Month.EndsWith($"-{m + 1:00}", StringComparison.Ordinal));
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedMonthName(m + 1), HorizontalAlignment = HorizontalAlignment.Center });
+            text.Children.Add(new TextBlock { Text = month is null ? "–" : $"{month.Count:N0}", FontSize = LumaType.Caption, Opacity = 0.65, HorizontalAlignment = HorizontalAlignment.Center });
+            var here = current >= 0 && month is not null && months[current].Month == month.Month;
+            var button = new Button { Content = text, IsEnabled = month is not null, IsTabStop = false, Padding = new Thickness(0, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Stretch };
+            if (here) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            if (month is not null)
+            {
+                AutomationProperties.SetName(button, $"{month.Label}, {month.Count:N0} {(month.Count == 1 ? "item" : "items")}");
+                var index = FirstMonthOf(year) + data.Months.ToList().IndexOf(month);
+                button.Click += (_, _) => { ClosePanel(); Invoke(index); };
+            }
+            Grid.SetColumn(button, m % 4);
+            Grid.SetRow(button, m / 4);
+            grid.Children.Add(button);
+        }
+        content.Children.Add(grid);
+        panel.Child = content;
+        panel.Visibility = Visibility.Visible;
+        PlaceBeside(panel, Edge + (year + 0.5) * Band, 0);
+    }
+
+    private void ClosePanel()
+    {
+        closeTimer.Stop();
+        openYear = -1;
+        panel.Visibility = Visibility.Collapsed;
+        panel.Child = null;
+    }
+
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
         var from = preview >= 0 ? preview : CurrentIndex;
+        int YearStep(int step)
+        {
+            var year = 0;
+            for (var seen = 0; year < years.Count && seen + years[year].Months.Count <= from; year++) seen += years[year].Months.Count;
+            return FirstMonthOf(Math.Clamp(year + step, 0, years.Count - 1));
+        }
         int? target = e.Key switch
         {
             VirtualKey.Up => from - 1,
             VirtualKey.Down => from + 1,
-            VirtualKey.PageUp => from - 12,
-            VirtualKey.PageDown => from + 12,
+            VirtualKey.PageUp => YearStep(-1),
+            VirtualKey.PageDown => YearStep(1),
             _ => null
         };
-        if (target is int index) { ShowPreview(Math.Clamp(index, 0, months.Count - 1)); e.Handled = true; }
-        else if (e.Key == VirtualKey.Enter) { Invoke(from); e.Handled = true; }
+        if (target is int index) { ClosePanel(); ShowPreview(Math.Clamp(index, 0, months.Count - 1)); e.Handled = true; }
+        else if (e.Key == VirtualKey.Enter) { HidePreview(); Invoke(from); e.Handled = true; }
+        else if (e.Key == VirtualKey.Escape && (panel.Visibility == Visibility.Visible || preview >= 0)) { HidePreview(); ClosePanel(); e.Handled = true; }
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);

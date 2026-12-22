@@ -103,6 +103,17 @@ try {
         }
         throw "Control did not become available: $Id"
     }
+    function Get-Tiles {
+        $isTile=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ClassNameProperty,'GalleryTile')
+        for ($k = 0; $k -lt 8; $k++) {
+            try { return @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants,$isTile)) }
+            catch [System.Windows.Automation.ElementNotAvailableException] { Start-Sleep -Milliseconds 150 }
+        }
+        return @()
+    }
+    function Get-SelectedNames {
+        @(Get-Tiles | Where-Object { $_.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } | ForEach-Object { $_.Current.Name }) -join ','
+    }
     function Select-Card([string]$Name) {
         $item=Wait-Control $Name; $pattern=$null
         while ($item -and !$item.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) {
@@ -249,8 +260,8 @@ try {
             $script:window = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Children, $condition)
             if ($window) { break }
         }
-        Wait-Control 'Welcome back. Your last view is restored.' | Out-Null
-        Start-Sleep -Seconds 1
+        for ($i=0;$i -lt 120 -and !(Get-Tiles).Count;$i++) { Start-Sleep -Milliseconds 500 }
+        Start-Sleep -Seconds 2
     }
     Wait-Control 'fixture000.bmp' | Out-Null
     Write-SmokeStep "Gallery loaded; checking UIA tree and scrolling to end"
@@ -282,7 +293,7 @@ try {
     Wait-Control 'fixture003.bmp' | Out-Null
     if (Find-Control 'fixture000.bmp') { throw 'Search did not filter the library.' }
     $card = Wait-Control 'fixture003.bmp'
-    # The named border is inside the selectable GridViewItem; walk to its selection pattern.
+    # The named border is inside the selectable tile; walk to its selection pattern.
     $selectable = $card
     $selectionPattern = $null
     while ($selectable -and !$selectable.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selectionPattern)) {
@@ -383,14 +394,12 @@ try {
     # Reconnect without scanning; keep the existing cards and selection, and leave
     # a newly added file undiscovered until an explicit rescan is requested.
     Select-Card 'fixture003.bmp'
-    $beforeSelection=($gallery.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].GetRuntimeId() -join ',')
     $beforeReconnect=$gallery.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticalScrollPercent
     Move-Item ($fixtureRoot + ' disconnected') $fixtureRoot
     Copy-Item (Join-Path $fixtureRoot 'fixture000.bmp') (Join-Path $fixtureRoot 'not-indexed-yet.bmp')
     Invoke-More 'Update drive status only'
     Start-Sleep -Seconds 2
-    $selected=$gallery.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-    if ($selected.Count -ne 1 -or ($selected[0].GetRuntimeId() -join ',') -ne $beforeSelection) { throw 'Reconnect lost the selected card.' }
+    if ((Get-SelectedNames) -ne 'fixture003.bmp') { throw "Reconnect changed the selection: $(Get-SelectedNames)" }
     $afterReconnect=$gallery.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticalScrollPercent
     if ([Math]::Abs($afterReconnect-$beforeReconnect) -gt 1) { throw 'Reconnect moved the gallery scroll position.' }
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('not-indexed-yet')
@@ -608,13 +617,16 @@ try {
     Restart-App
     $anchor=Wait-Control $anchorName
     if ($anchor.Current.IsOffscreen) { throw 'Restored anchor is offscreen.' }
-    Wait-Control 'Earlier items' | Out-Null
     $gallery=Find-Id 'MediaGrid'
     $actualInset=$anchor.Current.BoundingRectangle.Y-$gallery.Current.BoundingRectangle.Y
     if ([Math]::Abs($actualInset-$saved.Place.Inset) -gt 60) { throw "Restored offset differs: saved $($saved.Place.Inset), actual $actualInset" }
-    (Wait-Pattern 'Earlier items' 'Invoke').Invoke()
-    Start-Sleep -Seconds 1
-    if ((Wait-Control $anchorName).Current.IsOffscreen) { throw 'Loading earlier items lost the visible anchor.' }
+    # Earlier items load by themselves above the restored photo, which stays where it is.
+    Start-Sleep -Seconds 2
+    $laterInset=(Wait-Control $anchorName).Current.BoundingRectangle.Y-$gallery.Current.BoundingRectangle.Y
+    if ([Math]::Abs($laterInset-$actualInset) -gt 3) { throw "Loading earlier items moved the visible photo: $actualInset to $laterInset" }
+    $scroll=$gallery.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    for ($k=0;$k -lt 60 -and $scroll.Current.VerticalScrollPercent -gt 0;$k++) { $scroll.Scroll([System.Windows.Automation.ScrollAmount]::NoAmount,[System.Windows.Automation.ScrollAmount]::LargeDecrement); Start-Sleep -Milliseconds 300 }
+    if ((Wait-Control 'fixture000.bmp').Current.IsOffscreen) { throw 'Scrolling up did not reach the first item.' }
     Reset-View
     Wait-Control 'fixture000.bmp' | Out-Null
     # Persist source, nested folder and month, then reopen entirely from the offline catalog.
