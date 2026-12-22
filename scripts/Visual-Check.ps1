@@ -7,6 +7,7 @@ using System; using System.Runtime.InteropServices;
 public static class WindowTools {
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 }
 "@
@@ -171,9 +172,22 @@ $shown | Set-Content (Join-Path $checks 'pictures-shown.txt')
 
 Write-SmokeStep 'Choosing a month with the mouse'
 $bar = (Wait-Control 'Date scrubber').Current.BoundingRectangle
-[WindowTools]::SetCursorPos([int]($bar.X + $bar.Width / 2), [int]($bar.Y + 30)) | Out-Null
-Start-Sleep -Milliseconds 300
-[WindowTools]::SetCursorPos([int]($bar.X + $bar.Width / 2), [int]($bar.Y + 34)) | Out-Null
+[WinInput]::SetForegroundWindow($handle) | Out-Null
+$x = [int]($bar.X + $bar.Width / 2); $y = [int]($bar.Y + 30)
+$opened = $false
+foreach ($way in 'pointing','clicking') {
+    [WindowTools]::SetCursorPos($x, $y) | Out-Null
+    # Small real movements; placing the cursor alone does not always count as input.
+    for ($m = 0; $m -lt 4; $m++) { [WindowTools]::mouse_event(1, 0, 1, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }
+    if ($way -eq 'clicking') { [WindowTools]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [WindowTools]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+    Start-Sleep -Seconds 1
+    $months = @(Find-AllNodes | ForEach-Object { try { $_.Current.Name } catch { } } | Where-Object { $_ -match '20\d\d, [\d,]+ items?$' })
+    $under = [System.Windows.Automation.AutomationElement]::FromPoint([System.Windows.Point]::new($x, $y)).Current
+    "$way at $x,$y in $bar over '$($under.Name)' ($($under.ClassName)) showed: $($months -join '; ')" | Add-Content (Join-Path $checks 'month-panel.txt')
+    if ($months.Count) { $opened = $true; break }
+}
+Save-Window 'month-panel-first'
+if (!$opened) { throw "The months did not open with the mouse. $(Get-Content (Join-Path $checks 'month-panel.txt') -Raw)" }
 Wait-Control 'August 2026, 31 items' | Out-Null
 Save-Window 'month-panel'
 Invoke-Control 'August 2026, 31 items'

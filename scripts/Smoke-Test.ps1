@@ -161,7 +161,12 @@ try {
     }
     function Set-SortOrder([string]$Name) {
         Invoke-Control 'Gallery view options'
-        (Wait-Pattern 'Sort order' 'ExpandCollapse').Expand()
+        # The list can close itself while the menu is still opening, so open it again when that happens.
+        for ($open = 0; $open -lt 5; $open++) {
+            (Wait-Pattern 'Sort order' 'ExpandCollapse').Expand()
+            Start-Sleep -Milliseconds 500
+            if (Find-Control $Name) { break }
+        }
         (Wait-Pattern $Name 'SelectionItem').Select()
         Send-Keystroke '{ESC}'
     }
