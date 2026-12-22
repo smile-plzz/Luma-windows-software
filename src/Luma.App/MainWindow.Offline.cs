@@ -29,7 +29,8 @@ public sealed partial class MainWindow
         FolderNavigation.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
         FolderList.ItemsSource = folders;
         FolderHint.Text = source is null ? "Select a source to browse its folders." :
-            folders.Count == 0 ? "No indexed subfolders here." : "Subfolders · includes nested media";
+            folders.Count == 0 ? "No subfolders here" : "";
+        FolderHint.Visibility = FolderHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateFolderBreadcrumbs(source, parent);
     }
 
@@ -55,28 +56,30 @@ public sealed partial class MainWindow
         FolderBreadcrumbs.ItemsSource = crumbs;
     }
 
-    private void BreadcrumbClicked(object sender, RoutedEventArgs e)
+    private async void BreadcrumbClicked(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string relPath })
-        {
-            PushNavigationHistory();
-            FolderFilter.Text = relPath;
-        }
+        if (sender is FrameworkElement { Tag: string path }) await BrowseFolder(path);
     }
 
-    private void FolderSelected(object sender, SelectionChangedEventArgs e)
+    private async void FolderSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (FolderList.SelectedItem is CachedFolder folder)
-        {
-            PushNavigationHistory();
-            FolderFilter.Text = folder.RelativePath;
-        }
+        if (FolderList.SelectedItem is CachedFolder folder) await BrowseFolder(folder.RelativePath);
     }
 
-    private void ParentFolder(object sender, RoutedEventArgs e)
+    private async void ParentFolder(object sender, RoutedEventArgs e) =>
+        await BrowseFolder(Path.GetDirectoryName(FolderFilter.Text.Trim().TrimEnd(Path.DirectorySeparatorChar)) ?? "");
+
+    /// <summary>
+    /// Shows one folder of the current source. FolderFilter is a hidden state holder, and hidden
+    /// text boxes do not raise TextChanged, so the refresh has to be explicit.
+    /// </summary>
+    private async Task BrowseFolder(string path)
     {
+        if (!ready || restoringPlace || path == FolderFilter.Text.Trim()) return;
         PushNavigationHistory();
-        FolderFilter.Text = Path.GetDirectoryName(FolderFilter.Text.Trim().TrimEnd(Path.DirectorySeparatorChar)) ?? "";
+        FolderFilter.Text = path;
+        ClearDateRange();
+        await Guard(Refresh);
     }
 
     private void FolderRightTapped(object sender, RightTappedRoutedEventArgs e)

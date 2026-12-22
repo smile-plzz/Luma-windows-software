@@ -253,5 +253,11 @@ public sealed class MediaCard : INotifyPropertyChanged
 }
 
 public sealed class MediaGroup(string key) : ObservableCollection<MediaCard> { public string Key { get; } = key; }
-public sealed record SourceChoice(string? Id, string Label) { public override string ToString() => Label; }
+public sealed record SourceChoice(string? Id, string Label, bool Online = true, string Path = "")
+{
+    public string Glyph => Path.Length <= 3 ? "\uEDA2" : "\uE8B7";
+    public string Tooltip => Online ? Path : Path + "\nOffline. Saved previews still work.";
+    public Visibility OfflineVisibility => Online ? Visibility.Collapsed : Visibility.Visible;
+    public override string ToString() => Online ? Label : Label + " (offline)";
+}
 public sealed record FolderBreadcrumb(string Label, string RelativePath);

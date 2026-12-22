@@ -1,0 +1,16 @@
+<UserControl x:Class="Luma.App.PageView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Grid Background="{ThemeResource LumaCanvas}" Padding="20,8,0,0" RowSpacing="12">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <StackPanel Orientation="Horizontal" Spacing="12" MinHeight="52">
+   <Button x:Name="BackButton" Style="{StaticResource LumaIconButton}" VerticalAlignment="Center" Click="BackClicked" AutomationProperties.Name="Back to library" ToolTipService.ToolTip="Back (Esc)"><FontIcon Glyph="&#xE72B;" FontSize="16"/></Button>
+   <TextBlock x:Name="TitleText" FontSize="{StaticResource LumaTextTitle}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+  </StackPanel>
+  <SelectorBar x:Name="Tabs" Grid.Row="1" Margin="-8,0,0,0" SelectionChanged="TabChanged" AutomationProperties.Name="Settings sections"/>
+  <ScrollViewer x:Name="Scroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+   <Grid Padding="4,4,24,32">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="760"/></Grid.ColumnDefinitions>
+    <ContentPresenter x:Name="Body"/>
+   </Grid>
+  </ScrollViewer>
+ </Grid>
+</UserControl>

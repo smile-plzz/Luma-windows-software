@@ -14,8 +14,8 @@ public sealed partial class MainWindow
     private void PushNavigationHistory()
     {
         if (!ready || restoringPlace) return;
-        var current = new BrowsePlace(SelectedSource, FolderFilter.Text, SearchBox.Text, SelectedAlbum, Navigation.SelectedIndex,
-            selectedMonth, IsMemories ? MemoryDay.ToString("yyyy-MM-dd") : null);
+        var current = new BrowsePlace(SelectedSource, FolderFilter.Text, SearchBox.Text, SelectedAlbum, SavedNavigation,
+            selectedMonth, IsMemories ? MemoryDay.ToString("yyyy-MM-dd") : null, Kind: kindFilter);
         if (navigationHistory.Count > 0 && navigationHistory.Peek() == current) return;
         navigationHistory.Push(current);
         if (navigationHistory.Count > 25)
@@ -42,13 +42,14 @@ public sealed partial class MainWindow
             if (choices is not null) Sources.SelectedItem = choices.FirstOrDefault(s => s.Id == previous.SourceId) ?? choices.FirstOrDefault();
             FolderFilter.Text = previous.Folder ?? "";
             SearchBox.Text = previous.Search ?? "";
-            Navigation.SelectedIndex = Math.Clamp(previous.Navigation, 0, 4);
             var albums = AlbumsBox.ItemsSource as IEnumerable<Album>;
             if (albums is not null) AlbumsBox.SelectedItem = albums.FirstOrDefault(a => a.Id == previous.AlbumId);
-            Heading.Text = IsMemories ? "On this day" : (AlbumsBox.SelectedItem as Album)?.Name ?? Navigation.SelectedItem?.ToString() ?? "Library";
+            SmartCollectionsBox.SelectedItem = null;
+            RestoreNavigation(previous.Navigation, previous.Kind);
+            UpdateHeading();
             MemoryDate.Visibility = IsMemories ? Visibility.Visible : Visibility.Collapsed;
             ClearDateRange();
-            if (settings.SortIndex is 0 or 1 or 4 && DateTime.TryParseExact(previous.Month + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var month))
+            if (DateTime.TryParseExact(previous.Month + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var month))
                 SetMonth(month);
         }
         finally { restoringPlace = false; ready = true; }
@@ -91,8 +92,8 @@ public sealed partial class MainWindow
         placeTimer.Stop();
         if(!ready || restoringPlace || loading || !settings.RememberPlace)return;
         var (card,inset)=VisibleAnchor();
-        settings.Place=new(SelectedSource,FolderFilter.Text,SearchBox.Text,SelectedAlbum,Navigation.SelectedIndex,
-            selectedMonth,IsMemories ? MemoryDay.ToString("yyyy-MM-dd") : null,card?.Item.Media.SourceId,card?.Item.Media.RelativePath,inset);
+        settings.Place=new(SelectedSource,FolderFilter.Text,SearchBox.Text,SelectedAlbum,SavedNavigation,
+            selectedMonth,IsMemories ? MemoryDay.ToString("yyyy-MM-dd") : null,card?.Item.Media.SourceId,card?.Item.Media.RelativePath,inset,kindFilter);
         SaveMapPreferencesToSettings();
         try {settings.Save();} catch(IOException) { } catch(UnauthorizedAccessException) { }
     }
@@ -109,12 +110,12 @@ public sealed partial class MainWindow
             {place=new();message="Your previous source was removed. Showing the library.";}
             Sources.SelectedItem=choices.FirstOrDefault(s=>s.Id==place.SourceId) ?? choices[0];
             FolderFilter.Text=place.Folder ?? ""; SearchBox.Text=place.Search ?? "";
-            Navigation.SelectedIndex=Math.Clamp(place.Navigation,0,4);
             AlbumsBox.SelectedItem=((IEnumerable<Album>)AlbumsBox.ItemsSource).FirstOrDefault(a=>a.Id==place.AlbumId);
-            Heading.Text=IsMemories ? "On this day" : (AlbumsBox.SelectedItem as Album)?.Name ?? Navigation.SelectedItem?.ToString() ?? "Library";
+            RestoreNavigation(place.Navigation,place.Kind);
+            UpdateHeading();
             MemoryDate.Visibility=IsMemories ? Visibility.Visible : Visibility.Collapsed;
             if(IsMemories) { MemoryDate.MaxDate=DateTimeOffset.Now; MemoryDate.Date=DateTime.TryParse(place.MemoryDay,out var day) && day<=DateTime.Today ? new DateTimeOffset(day) : DateTimeOffset.Now; }
-            if(settings.SortIndex is 0 or 1 or 4 && DateTime.TryParseExact(place.Month+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var month) && month.Year<9999)
+            if(DateTime.TryParseExact(place.Month+"-01","yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var month) && month.Year<9999)
                 SetMonth(month);
             int offset=0;
             if(place.AnchorSource is not null && place.AnchorPath is not null)

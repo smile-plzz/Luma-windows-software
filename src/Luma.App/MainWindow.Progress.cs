@@ -216,34 +216,27 @@ public sealed partial class MainWindow
 
     private void ExitAppClicked(object sender, RoutedEventArgs e) => Close();
 
-    private void ShowActiveWorkBanner(string title, string detail, double? percent = null, bool showPause = true)
+    /// <summary>Shows background work in the sidebar status line. Never shifts the gallery.</summary>
+    private void ShowWork(string title, string detail, double? percent = null)
     {
-        ActiveWorkTitle.Text = title;
-        ActiveWorkDetail.Text = detail;
-        ActiveWorkProgressBar.IsIndeterminate = percent is null;
-        ActiveWorkProgressBar.Value = Math.Clamp(percent ?? 0, 0, 100);
-        ActiveWorkPauseButton.Visibility = showPause ? Visibility.Visible : Visibility.Collapsed;
-        if (ActiveWorkBanner.Visibility != Visibility.Visible)
-        {
-            ActiveWorkBanner.Visibility = Visibility.Visible;
-            AnimatePanelEntrance(ActiveWorkBanner, 0f, -6f, 150);
-        }
+        Status.Text = title;
+        ImportProgress.Visibility = Visibility.Visible;
+        ImportProgress.IsIndeterminate = percent is null;
+        ImportProgress.Value = Math.Clamp(percent ?? 0, 0, 100);
+        ToolTipService.SetToolTip(ActivityButton, title + "\n" + detail);
     }
 
-    private void HideActiveWorkBanner()
+    private void HideWork()
     {
-        ActiveWorkBanner.Visibility = Visibility.Collapsed;
+        ImportProgress.Visibility = Visibility.Collapsed;
+        ToolTipService.SetToolTip(ActivityButton, "Activity: progress and recent results");
     }
 
     private void ImportFeedback(string phase, string summary, string detail, double? percent = null)
     {
         if (!scanning) return;
-        Status.Text = summary; workDetail = detail; lastWorkUpdate = DateTime.UtcNow;
-        ImportProgress.Visibility = Visibility.Visible;
-        ImportProgress.IsIndeterminate = percent is null;
-        ImportProgress.Value = Math.Clamp(percent ?? 0, 0, 100);
-        ToolTipService.SetToolTip(Status, summary + "\n" + detail);
-        ShowActiveWorkBanner(summary, detail.Replace('\n', ' '), percent, showPause: true);
+        workDetail = detail; lastWorkUpdate = DateTime.UtcNow;
+        ShowWork(summary, detail, percent);
         if (workPhase != phase)
         {
             workPhase = phase;
@@ -262,8 +255,7 @@ public sealed partial class MainWindow
 
     private void EndImportFeedback()
     {
-        ImportProgress.Visibility = Visibility.Collapsed; workPhase = ""; workDetail = "";
-        HideActiveWorkBanner();
-        ToolTipService.SetToolTip(Status, Status.Text);
+        workPhase = ""; workDetail = "";
+        HideWork();
     }
 }

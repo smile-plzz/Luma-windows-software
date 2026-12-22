@@ -52,6 +52,10 @@ public sealed partial class MainWindow : Window
     {
         catalog = new(Path.Combine(AppSettings.LocalRoot, "catalog.db"), resolver);
         InitializeComponent();
+        InitializeShell();
+        InitializePages();
+        InitializeDetails();
+        InitializeAssist();
         try
         {
             if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
@@ -68,7 +72,7 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
         AppWindow.Closing += (_, _) => OnClosed(this, null);
         placeTimer.Tick+=(_,_)=>SavePlace();
-        workTimer.Tick+=(_,_)=>WorkElapsed.Text=workClock.IsRunning ? workClock.Elapsed.ToString(@"hh\:mm\:ss") : "";
+        workTimer.Tick+=(_,_)=>ShowElapsed();
         Activated += async (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated
@@ -103,6 +107,7 @@ public sealed partial class MainWindow : Window
                 settings.ThumbnailSize = 140;
                 settings.ShowNames = true;
                 settings.LayoutMode = "Uniform";
+                settings.WatchFolders = false;
             }
             ApplyTheme();
             if (settings.RestoredFromCorruptedFile)
@@ -169,6 +174,7 @@ public sealed partial class MainWindow : Window
 
             UpdateLoadingVeil(detail: "Restoring your previous view and position…", percent: 92);
             await RestorePlace();
+            ShowWelcomeIfNew();
         }
         finally
         {
@@ -207,6 +213,8 @@ public sealed partial class MainWindow : Window
         placeTimer.Stop();
         ready = false;
         availabilityTimer.Stop();
+        updateTimer.Stop();
+        folderWatcher.Dispose();
         workTimer.Stop();
         scanCancellation?.Cancel();
         queryCancellation?.Cancel();
@@ -237,7 +245,9 @@ public sealed partial class MainWindow : Window
     {
         recentActivity.Enqueue($"{DateTime.Now:t} · {text}");
         while (recentActivity.Count > 20) recentActivity.Dequeue();
-        var severity = error ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
+        const InfoBarSeverity severity = InfoBarSeverity.Error;
+        if (!error) { Notice.IsOpen = false; ShowToast(text); return; }
+        HideToast();
         Notice.Message = text;
         Notice.Severity = severity;
         Notice.IsOpen = true;
@@ -259,10 +269,11 @@ public sealed partial class MainWindow : Window
             var labels = await catalog.SourceLabelsAsync();
             var signature = string.Join(";", all.Select(s => s.Id + s.IsOnline + s.RootPath + (labels.TryGetValue(s.Id,out var label) ? label : "")));
             var changed = signature != sourceSignature; sourceSignature = signature;
+            SyncFolderWatcher(all);
             if (changed) InvalidateMapCache(resetBackfillCheck: true);
             if(!changed && Sources.ItemsSource is not null) return;
             var choices = new List<SourceChoice> { new(null, "All sources") };
-            choices.AddRange(all.Select(s => new SourceChoice(s.Id, $"{(s.IsOnline ? "●" : "○")} {(labels.TryGetValue(s.Id, out var label) && label.Length > 0 ? label : s.RootPath)}")));
+            choices.AddRange(all.Select(s => new SourceChoice(s.Id, SourceName(s, labels), s.IsOnline, s.RootPath)));
             suppressFilterEvents++;
             try
             {
@@ -307,7 +318,7 @@ public sealed partial class MainWindow : Window
         await Scan(connected);
     },true);
     private Task RescanCurrent() => RefreshSources(SelectedSource);
-    private async Task Scan(IEnumerable<SourceInfo> sources, bool reuseExisting = false)
+    private async Task Scan(IEnumerable<SourceInfo> sources, bool reuseExisting = false, bool automatic = false)
     {
         scanning = true; workClock.Restart(); workTimer.Start(); scanCancellation = new(); Busy.IsActive = true; CancelButton.Visibility = Visibility.Visible;
         AddSourceButton.IsEnabled = false;
@@ -331,7 +342,7 @@ public sealed partial class MainWindow : Window
                 count += opened.MediaCount;
                 if (!opened.UsedSavedCatalog) scannedIds.Add(source.Id);
             }
-            await LoadSources(); InvalidateMapCache(resetBackfillCheck: true); await Refresh(); published = true;
+            await LoadSources(); InvalidateMapCache(resetBackfillCheck: true); await (automatic ? RefreshInPlace() : Refresh()); published = true;
             if (scannedIds.Count == 0)
             {
                 Status.Text = $"{count:N0} saved items · Ready";
@@ -347,12 +358,13 @@ public sealed partial class MainWindow : Window
             }
             InvalidateMapCache(resetBackfillCheck: true);
             Status.Text=$"Import complete · {count:N0} items";
+            if (automatic) return;
             var warnings=(await catalog.IndexingWarningsAsync()).Count(w=>scannedIds.Contains(w.SourceId));
             Notify(warnings>0 ? $"Indexed {count:N0} media files; {warnings} inaccessible folder(s) skipped. Older catalog entries were retained. See Activity, fix access, then refresh." : $"Scan complete: {count:N0} media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.");
         }
         catch(OperationCanceledException)
         {
-            Notify(published ? "Date reading paused. Your library is ready to browse. Use Manage sources → More → Refresh metadata to continue changed files." : "Indexing paused. Completed folders are saved on this PC. Choose Activity → Resume paused indexing to continue; your published gallery is intact.");
+            Notify(published ? "Date reading paused. Your library is ready to browse. Use Refresh metadata in Settings, Library, to continue changed files." : "Indexing paused. Completed folders are saved on this PC. Choose Activity → Resume paused indexing to continue; your published gallery is intact.");
             throw;
         }
         catch(Exception)
@@ -362,7 +374,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); WorkElapsed.Text=""; Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed;
+            scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); ShowElapsed(); Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed;
             AddSourceButton.IsEnabled = true;
             await LoadSources(); if(!published && ready) await Refresh();
         }
@@ -375,14 +387,12 @@ public sealed partial class MainWindow : Window
 
     private void UpdateSelectionChrome(MediaCard[] selected)
     {
-        var card = PrimarySelectedCard();
         var shouldShow = selected.Length > 0;
         var wasVisible = SelectionBar.Visibility == Visibility.Visible;
         SelectionBar.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
         if (shouldShow && !wasVisible) AnimatePanelEntrance(SelectionBar, 0f, 10f, 160);
         SelectionCount.Text = $"{selected.Length:N0} selected";
-        SelectionHint.Visibility = selected.Length == 0 && SelectMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-
+        
         var spanInfo = "";
         if (selected.Length > 1)
         {
@@ -398,42 +408,47 @@ public sealed partial class MainWindow : Window
 
         ToolTipService.SetToolTip(SelectionCount, $"{selected.Sum(c => (double)c.Item.Media.Length) / 1024 / 1024:N1} MB · {selected.Count(c => !c.Item.Media.IsAvailable):N0} offline{spanInfo}. Reconnect offline sources to copy originals.");
         RefreshSelectionDetails();
-        TagsBox.Text = card?.Item.Tags ?? ""; FavoriteButton.Content = selected.Length > 0 && selected.All(c => c.Item.Favorite) ? "★ Unfavorite" : "☆ Favorite";
+        var favorite = selected.Length > 0 && selected.All(c => c.Item.Favorite);
+        FavoriteIcon.Glyph = favorite ? "\uE735" : "\uE734";
+        FavoriteLabel.Text = favorite ? "Unfavorite" : "Favorite";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FavoriteButton, FavoriteLabel.Text);
+        ToolTipService.SetToolTip(FavoriteButton, FavoriteLabel.Text);
     }
 
     private void RefreshSelectionDetails()
     {
-        var card = PrimarySelectedCard();
-        var meta = card?.Item.Metadata;
-        var dimensions = meta?.Width > 0 && meta.Height > 0 ? $"{meta.Width} × {meta.Height}" : "Dimensions unavailable";
-        var taken = meta?.TakenTicks is long ticks ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("dd MMM yyyy HH:mm:ss") : "Unavailable";
-        var camParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(meta?.CameraModel)) camParts.Add(meta.CameraModel);
-        if (meta?.FocalLength is double fl) camParts.Add($"{fl:0.#}mm");
-        if (meta?.FNumber is double fn) camParts.Add($"f/{fn:0.#}");
-        if (meta?.ExposureSeconds is double exp) camParts.Add(exp < 1 && exp > 0 ? $"1/{Math.Round(1 / exp)}s" : $"{exp:0.##}s");
-        if (meta?.Iso is int iso) camParts.Add($"ISO {iso}");
-        var camLine = camParts.Count > 0 ? "\nCamera: " + string.Join(" · ", camParts) : "";
-        var placeLine = !string.IsNullOrWhiteSpace(meta?.LocationName) ? $"\nPlace: {meta.LocationName}" : "";
-        var originNote = meta?.LocationOrigin == "manual" ? " (Manual pin)" : "";
-        var gpsLine = meta?.Latitude is double lat && meta.Longitude is double lon ? $"\nGPS: {lat:0.00000}, {lon:0.00000}{originNote}" : "";
-        InspectorQuickActions.Visibility = card is not null ? Visibility.Visible : Visibility.Collapsed;
-        InspectorMapButton.Visibility = meta?.Latitude is not null ? Visibility.Visible : Visibility.Collapsed;
-        InspectorPinLocationButton.Visibility = card is not null ? Visibility.Visible : Visibility.Collapsed;
-
-        SelectionText.Text = card is null ? "Select media to inspect" : $"{card.Name}\n\n{card.Item.Media.RelativePath}\n\n{card.Item.Media.Length / 1024d:N0} KB · {card.Item.Media.Kind}\n{dimensions}\n{(meta?.DurationSeconds > 0 ? TimeSpan.FromSeconds(meta.DurationSeconds).ToString(@"hh\:mm\:ss") : "")}\n\nTaken: {taken}\nModified: {new DateTime(card.Item.Media.ModifiedTicks, DateTimeKind.Utc).ToLocalTime():dd MMM yyyy HH:mm:ss}\n{meta?.DateOrigin}{camLine}{placeLine}{gpsLine}\n\n{(card.Item.Media.IsAvailable ? "Source connected" : "Offline preview · reconnect to open original")}";
+        if (Details.Visibility == Visibility.Visible) Details.Show(GetSelectedCards(), PrimarySelectedCard());
     }
 
-    private void FocusInspectorTags(object sender, RoutedEventArgs e)
+    private async void EditTags(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
-        if (InspectorToggle.IsChecked != true) InspectorToggle.IsChecked = true;
-        if (Inspector.Visibility != Visibility.Visible)
-        {
-            Inspector.Visibility = Visibility.Visible;
-            AnimatePanelEntrance(Inspector, 16f, 0f, 160);
-        }
-        TagsBox.Focus(FocusState.Programmatic);
-        TagsBox.SelectAll();
+        InspectorToggle.IsChecked = true;
+        await ShowDetails(true);
+        Details.UpdateLayout();
+        Details.FocusTags();
+    });
+
+    private async Task ShowDetails(bool show)
+    {
+        var wasVisible = Details.Visibility == Visibility.Visible;
+        Details.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        if (!wasVisible) AnimatePanelEntrance(Details, 16f, 0f, 160);
+        RefreshSelectionDetails();
+        Details.KnownTags = (await catalog.GetTagsWithCountsAsync()).Select(t => t.Tag).ToArray();
+    }
+
+    /// <summary>Adds or removes tags on the selection without reloading the gallery or losing the selection.</summary>
+    private async Task ChangeTags(string[] add, string[] remove)
+    {
+        var selected = GetSelectedCards();
+        if (selected.Length == 0) return;
+        await catalog.BulkTagAsync(selected.Select(c => c.Item.Media), add, remove);
+        foreach (var card in selected) card.UpdateItem(card.Item with { Tags = TagText.Edit(card.Item.Tags, add, remove) });
+        InvalidateMapCache(resetBackfillCheck: false);
+        RefreshSelectionDetails();
+        Details.KnownTags = (await catalog.GetTagsWithCountsAsync()).Select(t => t.Tag).ToArray();
+        if (selected.Length > 1) Notify($"Tags updated on {selected.Length:N0} items.");
     }
     private void GridRightTapped(object sender, RightTappedRoutedEventArgs e)
     {
@@ -660,15 +675,6 @@ public sealed partial class MainWindow : Window
         InvalidateMapCache(resetBackfillCheck: false);
         await Refresh(); Notify($"{selected.Length:N0} item(s) {(favorite ? "added to" : "removed from")} Favorites.");
     }, true);
-    private async void SaveTags(object sender, RoutedEventArgs e) => await Guard(async () =>
-    {
-        var selected = GetSelectedCards();
-        if (selected.Length > 1 && !await Confirm("Replace tags on selected files?", $"Replace tags for {selected.Length} selected items with the entered list.", "Save tags")) return;
-        if(selected.Length==0) {Notify("Select a file before saving tags.");return;}
-        foreach (var card in selected) await catalog.AnnotateAsync(card.Item.Media, card.Item.Favorite, TagsBox.Text);
-        InvalidateMapCache(resetBackfillCheck: false);
-        await Refresh(); Notify($"Tags saved for {selected.Length:N0} item(s).");
-    }, true);
     private async Task<bool> Confirm(string title, string message, string action)
     {
         var dialog = new ContentDialog { RequestedTheme=Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = title, Content = message, PrimaryButtonText = action, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
@@ -713,54 +719,9 @@ public sealed partial class MainWindow : Window
                 mapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "setTheme", theme = Root.ActualTheme == ElementTheme.Light ? "light" : "dark" }));
         }
     }
-    private async void Settings(object sender, RoutedEventArgs e) => await Guard(async () =>
-    {
-        var theme = new ComboBox { Header = "Theme", ItemsSource = new[] { "Default", "Light", "Dark" }, SelectedItem = settings.Theme };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(theme, "ThemeSelector");
-        var budget = new NumberBox { Header = "Thumbnail cache limit (GiB, applies next start)", Minimum = 1, Maximum = 32, Value = settings.CacheGiB, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
-        var panel = new StackPanel { Spacing = 18, MinWidth = 380 };
-        var remember=new CheckBox { Content="Remember where I left off",IsChecked=settings.RememberPlace };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(remember,"RememberPlace");
-        ToolTipService.SetToolTip(remember,"Restore your last source, folder, filters, month and visible item. Turn off to start fresh.");
-        panel.Children.Add(remember); panel.Children.Add(theme); panel.Children.Add(budget); panel.Children.Add(new TextBlock { Text = "Thumbnails and metadata are saved on this PC. Old thumbnails are removed when the cache fills, including thumbnails from offline drives.", TextWrapping = TextWrapping.Wrap, MaxWidth = 400 });
-        var dialog = new ContentDialog { RequestedTheme=Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = "Settings", Content = new ScrollViewer { MaxHeight = 500, Content = panel }, PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
-        bool storage=false,exclusions=false,manageTags=false,findDuplicates=false,backupCatalog=false,restoreCatalog=false,resetCatalog=false,copyDiagnostics=false,sendFeedback=false,showShortcuts=false,checkUpdates=false;
-        panel.Children.Add(Description("Luma · Your memories, calmly organized.\nVersion 0.7.0 · Windows portable (unsigned)\nData location: " + AppSettings.LocalRoot));
-        panel.Children.Add(ActionButton("Keyboard shortcuts & tips (F1)",()=> { showShortcuts=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Manage exclusions…",()=> { exclusions=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Storage & previews",()=> { storage=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Manage tags…",()=> { manageTags=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Find duplicates…",()=> { findDuplicates=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Back up catalog…",()=> { backupCatalog=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Restore catalog from backup…",()=> { restoreCatalog=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Reset catalog (keep originals)…",()=> { resetCatalog=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Copy diagnostic info (paths redacted)",()=> { copyDiagnostics=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Send feedback / Report a problem…",()=> { sendFeedback=true; dialog.Hide(); }));
-        panel.Children.Add(ActionButton("Check for updates on GitHub",()=> { checkUpdates=true; dialog.Hide(); }));
-        var result=await ShowDialogAsync(dialog);
-        if(showShortcuts) { await ShowKeyboardShortcutsDialog(); return; }
-        if(storage) { await OpenStorage(); return; }
-        if(exclusions) { await OpenExclusions(); return; }
-        if(manageTags) { await OpenTagManager(); return; }
-        if(findDuplicates) { await OpenDuplicatesFinder(); return; }
-        if(backupCatalog) { await BackupCatalogAction(); return; }
-        if(restoreCatalog) { await RestoreCatalogAction(); return; }
-        if(resetCatalog) { await ResetCatalogAction(); return; }
-        if(copyDiagnostics) { await CopyDiagnosticInfo(); return; }
-        if(sendFeedback) { await OpenFeedbackIssue(); return; }
-        if(checkUpdates)
-        {
-            try { Process.Start(new ProcessStartInfo("https://github.com/smile-plzz/Luma-windows-software/releases/latest") { UseShellExecute = true }); } catch { }
-            return;
-        }
-        if (result != ContentDialogResult.Primary) return;
-        settings.Theme = theme.SelectedItem?.ToString() ?? "Default"; settings.CacheGiB = double.IsNaN(budget.Value) ? 2 : (int)Math.Clamp(budget.Value, 1, 32);
-        settings.RememberPlace=remember.IsChecked==true; if(!settings.RememberPlace)settings.Place=null;
-        settings.Save(); ApplyTheme(); Notify("Settings saved. Cache size changes apply next time you open Luma.");
-    }, true);
     private bool HandleShortcut(KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (!ready || IsUiLocked || activeDialogs > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox) return false;
+        if (!ready || IsUiLocked || PageOpen || Welcome.Visibility == Visibility.Visible || Palette.Visibility == Visibility.Visible || activeDialogs > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox) return false;
         e.Handled = true; return true;
     }
     private async void CopyShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await ClipboardAction(() => Copy(false)); }
@@ -777,12 +738,9 @@ public sealed partial class MainWindow : Window
     {
         if (HandleShortcut(e)) ToggleSidebar(sender, new RoutedEventArgs());
     }
-    private void ToggleHeaderShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
-    {
-        if (HandleShortcut(e)) ToggleHeader(sender, new RoutedEventArgs());
-    }
     private async void BackHistoryShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
+        if (PageOpen && activeDialogs == 0) { e.Handled = true; await ClosePage(); return; }
         if (HandleShortcut(e)) await DoNavigateBack();
     }
     private void ScrollTopShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
@@ -807,9 +765,20 @@ public sealed partial class MainWindow : Window
     {
         if (HandleShortcut(e)) await Guard(Open);
     }
-    private void EscapeShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
+    private async void EscapeShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (MapOverlay.Visibility == Visibility.Visible)
+        if (Palette.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            Palette.Close();
+        }
+        else if (PageOpen)
+        {
+            if (activeDialogs > 0) return;
+            e.Handled = true;
+            await ClosePage();
+        }
+        else if (MapOverlay.Visibility == Visibility.Visible)
         {
             if (mapPinMode)
             {
@@ -860,7 +829,7 @@ public sealed partial class MainWindow : Window
         var report = new
         {
             Application = "Luma",
-            Version = "0.7.0",
+            Version = AppSettings.Version,
             OSVersion = Environment.OSVersion.ToString(),
             Architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString(),
             DotNetRuntime = Environment.Version.ToString(),
@@ -928,141 +897,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task OpenTagManager()
-    {
-        var tags = await catalog.GetTagsWithCountsAsync();
-        var panel = new StackPanel { Spacing = 12, MinWidth = 380 };
-        var list = new ListView { ItemsSource = tags, MaxHeight = 280, SelectionMode = ListViewSelectionMode.Single };
-        list.ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("""
-            <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
-                <Grid Padding="4,6">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding Tag}" FontWeight="SemiBold"/>
-                    <TextBlock Grid.Column="1" Text="{Binding Count}" Opacity="0.6"/>
-                </Grid>
-            </DataTemplate>
-            """);
-
-        panel.Children.Add(Description("Rename, merge, or delete tags across your library."));
-        panel.Children.Add(list);
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        panel.Children.Add(actions);
-
-        var dialog = new ContentDialog { RequestedTheme = Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = "Tag Manager", Content = panel, CloseButtonText = "Close" };
-
-        Func<Task>? pending = null;
-        actions.Children.Add(ActionButton("Rename / Merge", () =>
-        {
-            if (list.SelectedItem is TagCount tc)
-            {
-                pending = async () =>
-                {
-                    var newName = await Prompt("Rename Tag", $"Rename '{tc.Tag}' (entering an existing tag name will merge them):", tc.Tag);
-                    if (!string.IsNullOrWhiteSpace(newName) && newName != tc.Tag)
-                    {
-                        await catalog.RenameTagAsync(tc.Tag, newName);
-                        await Refresh();
-                        Notify($"Tag '{tc.Tag}' renamed to '{newName}'.");
-                    }
-                };
-                dialog.Hide();
-            }
-        }));
-
-        actions.Children.Add(ActionButton("Delete Tag", () =>
-        {
-            if (list.SelectedItem is TagCount tc)
-            {
-                pending = async () =>
-                {
-                    if (await Confirm("Delete tag?", $"Remove tag '{tc.Tag}' from {tc.Count} items?", "Delete"))
-                    {
-                        await catalog.DeleteTagAsync(tc.Tag);
-                        await Refresh();
-                        Notify($"Tag '{tc.Tag}' removed.");
-                    }
-                };
-                dialog.Hide();
-            }
-        }));
-
-        await ShowDialogAsync(dialog);
-        if (pending is not null) await pending();
-    }
-
-    private async Task OpenDuplicatesFinder()
-    {
-        IReadOnlyList<DuplicateGroup> duplicates = Array.Empty<DuplicateGroup>();
-        try
-        {
-            await RunLockedAsync(
-                "Scanning for duplicates",
-                "Comparing file sizes and computing content hashes for matching candidates…",
-                async (_, ct) =>
-                {
-                    duplicates = await Task.Run(() => catalog.FindDuplicatesAsync(SelectedSource, ct), ct);
-                },
-                cancellable: true);
-        }
-        catch (OperationCanceledException)
-        {
-            Notify("Duplicate scan cancelled. No files were changed.");
-            return;
-        }
-        if (duplicates.Count == 0)
-        {
-            Notify("No duplicate files found in the current scope.");
-            return;
-        }
-
-        var panel = new StackPanel { Spacing = 14, MinWidth = 440 };
-        panel.Children.Add(Description($"Found {duplicates.Count:N0} sets of exact duplicate files ({duplicates.Sum(d => d.FileLength * (d.Items.Count - 1)) / (1024.0 * 1024.0):N1} MB potential reclaimed space). Choose an item to reveal in Explorer."));
-
-        var scroll = new ScrollViewer { MaxHeight = 360 };
-        var groupList = new StackPanel { Spacing = 12 };
-        scroll.Content = groupList;
-        panel.Children.Add(scroll);
-
-        var dialog = new ContentDialog { RequestedTheme = Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = "Duplicates Finder", Content = panel, CloseButtonText = "Close" };
-
-        foreach (var group in duplicates.Take(50))
-        {
-            var box = new Border { Background = (Brush)Application.Current.Resources["LumaControl"], CornerRadius = new CornerRadius(8), Padding = new Thickness(10) };
-            var boxContent = new StackPanel { Spacing = 6 };
-            boxContent.Children.Add(new TextBlock { Text = $"Size: {group.FormattedSize} · {group.Items.Count} copies", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-
-            foreach (var item in group.Items)
-            {
-                var row = new Grid();
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var pathText = new TextBlock { Text = item.RelativePath, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = LumaType.Caption, Opacity = 0.85 };
-                Grid.SetColumn(pathText, 0);
-                row.Children.Add(pathText);
-
-                var revealBtn = new Button { Content = "Reveal", FontSize = LumaType.Caption, Padding = new Thickness(6, 2, 6, 2) };
-                revealBtn.Click += (_, _) =>
-                {
-                    try { ShellFiles.RevealInExplorer(Resolve(item)); } catch (Exception ex) { Notify(ex.Message, true); }
-                };
-                Grid.SetColumn(revealBtn, 1);
-                row.Children.Add(revealBtn);
-
-                boxContent.Children.Add(row);
-            }
-
-            box.Child = boxContent;
-            groupList.Children.Add(box);
-        }
-
-        await ShowDialogAsync(dialog);
-    }
-
     private async Task ResetCatalogAction()
     {
         if (scanning || preparing)
@@ -1099,11 +933,12 @@ public sealed partial class MainWindow : Window
             "Gallery shortcuts:\n" +
             "  Enter / Double-click: Open selected original in your default Windows app (photos & videos)\n" +
             "  Space: Toggle card selection in Select mode\n" +
+            "  Ctrl+K: Find any action, album, folder or tag\n" +
             "  Ctrl+F: Focus Search (supports tag:\"Multi Word\", location:\"New York\", year:2025)\n" +
             "  Ctrl+A / Esc: Select loaded items / Clear selection or close Map\n" +
             "  Ctrl+C / X / V: Copy, Cut, Paste originals\n" +
             "  F2 / Del: Rename or Batch Rename / Move to Recycle Bin\n" +
-            "  Ctrl+B / Ctrl+H / F5 / F1: Sidebar / Header / Refresh / Shortcuts\n\n" +
+            "  Ctrl+B / F5 / F1: Sidebar / Refresh / Shortcuts\n\n" +
             "Capture date precedence & offline mode:\n" +
             "  Luma reads embedded capture dates (EXIF, QuickTime, XMP) first, then falls back to earliest valid file timestamp.\n" +
             "  GPS & map location metadata are cached locally in Luma's SQLite catalog so revisiting Map View never re-scans unchanged files.\n" +
@@ -1147,7 +982,7 @@ public sealed partial class MainWindow : Window
         var body =
             "### What happened\n(Describe what you expected vs what happened)\n\n" +
             "### Environment (auto-filled, paths redacted)\n" +
-            $"- App: Luma 0.7.0 ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})\n" +
+            $"- App: Luma {AppSettings.Version} ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})\n" +
             $"- Windows: {Environment.OSVersion}\n" +
             $"- .NET: {Environment.Version}\n" +
             $"- Sources: {sources.Count}, Catalog items: {counts.Values.Sum():N0}, Cache ceiling: {settings.CacheGiB} GiB\n" +

@@ -1,0 +1,17 @@
+<UserControl x:Class="Luma.App.PaletteView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Grid>
+  <Rectangle Fill="{ThemeResource LumaModalScrim}" Tapped="ScrimTapped"/>
+  <Border Width="560" MaxHeight="440" Margin="16,72,16,16" HorizontalAlignment="Center" VerticalAlignment="Top" Padding="8" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusLarge}">
+   <Grid RowSpacing="8"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <TextBox x:Name="Input" PlaceholderText="Type a command, album, folder or tag" TextChanged="InputChanged" PreviewKeyDown="InputKeyDown" AutomationProperties.Name="Command palette" AutomationProperties.HelpText="Use the arrow keys to choose, then Enter."/>
+    <ListView x:Name="Results" Grid.Row="1" IsItemClickEnabled="True" ItemClick="ResultClicked" SelectionMode="Single" IsTabStop="False" ContainerContentChanging="ResultChanging" AutomationProperties.Name="Results">
+     <ListView.ItemTemplate><DataTemplate>
+      <Grid ColumnSpacing="12" Margin="0,0,16,0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <FontIcon Glyph="{Binding Glyph}" FontSize="16"/><TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="2" Text="{Binding Kind}" FontSize="{StaticResource LumaTextCaption}" Opacity="0.6" VerticalAlignment="Center"/>
+      </Grid>
+     </DataTemplate></ListView.ItemTemplate>
+    </ListView>
+   </Grid>
+  </Border>
+ </Grid>
+</UserControl>

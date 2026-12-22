@@ -4,7 +4,10 @@ namespace Luma.App;
 
 public sealed class AppSettings
 {
+    public const string Version = "0.8.0";
     public bool RememberPlace { get; set; } = true;
+    public bool WatchFolders { get; set; } = true;
+    public bool WelcomeSeen { get; set; }
     public BrowsePlace? Place { get; set; }
     public int SortIndex { get; set; } = 4;
     public bool Descending { get; set; } = true;
@@ -145,4 +148,4 @@ public sealed class AppSettings
 }
 
 public sealed record BrowsePlace(string? SourceId = null, string Folder = "", string Search = "", string? AlbumId = null,
-    int Navigation = 0, string? Month = null, string? MemoryDay = null, string? AnchorSource = null, string? AnchorPath = null, double Inset = 0);
+    int Navigation = 0, string? Month = null, string? MemoryDay = null, string? AnchorSource = null, string? AnchorPath = null, double Inset = 0, string? Kind = null);

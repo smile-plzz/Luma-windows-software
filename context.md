@@ -2,7 +2,7 @@
 
 ## Project Goals
 
-Deliver Luma `v0.7.0` (under active stabilization freeze `D-4` toward `v1.0.0`) starting from `v0.6.0` (`f796035`):
+Deliver the Luma `v0.8` redesign (`D-15`, `D-16`; the `D-4` freeze is lifted) on top of `v0.7.0` starting from `v0.6.0` (`f796035`):
 - Make Luma calm, trustworthy, and frustration-free from first download to daily multi-drive use.
 - Zero open S1/S2 defects (`docs/assessment/FINDINGS.md`); all 12 core user journeys (`docs/assessment/JOURNEYS.md`) verified with tests and native UIA checks.
 - Fast on very large libraries (100k to 500k items) and honest on slow external HDDs.

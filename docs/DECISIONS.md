@@ -162,3 +162,25 @@ Decision: Option B. Eliminates mid-load interaction hangs and gives calm, transp
 Consequences: Verified across `131` core unit tests (including `ThumbnailCacheLockAndDuplicateScanCancellationBehaveCleanly`), `8/8` Windows integration tests, and `521.7s` full desktop UIA `Smoke-Test.ps1`.
 Evidence: `src/Luma.App/App.xaml`, `src/Luma.App/MediaCard.cs`, `src/Luma.App/MainWindow.xaml`, `src/Luma.App/MainWindow.Progress.cs`, `src/Luma.App/MainWindow.xaml.cs`, `src/Luma.App/MainWindow.Gallery.cs`, `src/Luma.App/MainWindow.Management.cs`, `src/Luma.App/MainWindow.Organization.cs`, `src/Luma.App/MainWindow.Map.cs`, `tests/Luma.Tests/StabilizationTests.cs`.
 Reversible: yes
+
+## D-15: v0.8 shell: one header row, list-based sidebar, single destination
+
+Context: v0.7.0 stacked a header, a toolbar, a month bar and notices above the photos, and hid albums, collections and drives in dropdowns. Selections combined silently, so an album could stay active behind Favorites.
+Options:
+- A: `NavigationView` for the whole sidebar.
+- B: Plain `ListView` sections in a sidebar that collapses to an icon rail.
+Decision: Option B. It gives the same look, and keeps drag and drop onto albums, context menus, offline status and the folder list as ordinary controls. Choosing a destination replaces the previous one. The month bar becomes `DateScrubber`, which moves through the timeline instead of filtering it.
+Consequences: Saved views keep the old `Place.Navigation` numbers (1 Photos, 2 Videos, 3 Favorites, 4 Memories) and add an optional `Kind`, so existing settings files load unchanged. `Smoke-Test.ps1` uses the new control names.
+Evidence: `src/Luma.App/MainWindow.Shell.cs`, `src/Luma.App/DateScrubber.cs`, `src/Luma.Core/TimelinePosition.cs`.
+Reversible: yes
+
+## D-16: Lift the D-4 freeze for four v0.8 features
+
+Context: The v0.8 plan adds a command palette, search suggestions, automatic updates and a first run. D-4 froze new features until v0.7.0 stabilized.
+Options:
+- A: Ship only the redesign and keep the freeze.
+- B: Lift the freeze for these four features.
+Decision: Option B. Each one makes existing abilities easier to reach. No new cloud, editing, viewer or face features.
+Consequences: `FileSystemWatcher` runs only for connected folders on internal drives. USB, FireWire and memory-card disks are never watched, because an open handle can block ejecting. Watching only triggers the ordinary read-only scan, after three quiet seconds, never while another task, dialog, page or selection is active, and with a rest between scans that grows with scan time. New settings: `WatchFolders` (on) and `WelcomeSeen`.
+Evidence: `src/Luma.App/MainWindow.Assist.cs`, `src/Luma.Windows/FolderWatcher.cs`, `src/Luma.Core/SearchSuggestions.cs`.
+Reversible: yes

@@ -123,7 +123,6 @@ public sealed partial class MediaCache
         var sTags = setCmd.Parameters.Add("$t", SqliteType.Text);
         setCmd.Prepare();
 
-        char[] separators = [',', ';'];
         foreach (var item in media)
         {
             string currentTags = "";
@@ -139,13 +138,7 @@ public sealed partial class MediaCache
                 }
             }
 
-            var parts = currentTags.Split(separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(t => !toRemove.Contains(t))
-                .Concat(toAdd)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-            var newTags = string.Join(", ", parts);
+            var newTags = TagText.Edit(currentTags, toAdd, toRemove);
 
             sSource.Value = item.SourceId;
             sPath.Value = item.RelativePath;
