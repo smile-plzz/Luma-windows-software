@@ -7,7 +7,7 @@ namespace Luma.Core;
 public sealed class ThumbnailCache : IDisposable
 {
     private readonly string directory;
-    private readonly long maxBytes;
+    private long maxBytes;
     private readonly int maxEntryBytes;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly FileStream ownership;
@@ -44,6 +44,9 @@ public sealed class ThumbnailCache : IDisposable
     }
 
     public int MaxEntryBytes => maxEntryBytes;
+
+    /// <summary>The sizes Luma saves: the gallery uses 256, the map also 192.</summary>
+    public static readonly int[] Sizes = [256, 192];
 
     public static string Key(CachedMedia media, int pixels = 256)
     {
@@ -158,16 +161,17 @@ public sealed class ThumbnailCache : IDisposable
         }
     }
 
-    public async Task<ThumbnailCacheSnapshot> SnapshotAsync(CancellationToken ct = default)
+    public async Task<ThumbnailCacheSnapshot> SnapshotAsync(CancellationToken ct = default, bool verify = true)
     {
         await gate.WaitAsync(ct);
         try
         {
-            foreach (var entry in entries.Values.ToArray())
+            // One directory listing carries every length, which is far quicker than asking file by file.
+            var files = verify ? new DirectoryInfo(directory).EnumerateFiles("*.thumb").ToDictionary(f => f.FullName, StringComparer.OrdinalIgnoreCase) : null;
+            if (files is not null) foreach (var entry in entries.Values.ToArray())
             {
                 ct.ThrowIfCancellationRequested();
-                var file = new FileInfo(entry.Path);
-                if (!file.Exists) Forget(entry.Path);
+                if (!files.TryGetValue(entry.Path, out var file)) Forget(entry.Path);
                 else if (file.Length == 0 || file.Length > maxEntryBytes) { File.Delete(entry.Path); Forget(entry.Path); }
                 else if (file.Length != entry.Length) Track(entry.Path, file.Length, NextLruTime(file.LastWriteTimeUtc), file.LastWriteTimeUtc);
             }
@@ -178,6 +182,88 @@ public sealed class ThumbnailCache : IDisposable
                 if (name is not null) set.Add(name);
             }
             return new(set, retainedBytes, maxBytes);
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Applies a new space limit now. The previews used longest ago are removed first.</summary>
+    public async Task SetLimitAsync(long bytes, CancellationToken ct = default)
+    {
+        if (bytes <= 0) throw new ArgumentOutOfRangeException(nameof(bytes));
+        await gate.WaitAsync(ct);
+        try { maxBytes = bytes; Trim(); }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>True when another preview might push an older one out.</summary>
+    public async Task<bool> IsFullAsync(CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        try { return retainedBytes + Math.Min(PreviewCare.CompactBytes, maxBytes / 20) > maxBytes; }
+        finally { gate.Release(); }
+    }
+
+    public async Task<IReadOnlyList<string>> KeysLargerThanAsync(long bytes, CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        // Most recently used first, so the photos looked at most benefit first.
+        try { return lru.Reverse().Where(e => e.Length > bytes).Select(e => Path.GetFileNameWithoutExtension(e.Path)).ToArray(); }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Reads without counting as use, so upkeep does not change which previews are kept.</summary>
+    public async Task<byte[]?> PeekAsync(string key, CancellationToken ct = default)
+    {
+        var path = EntryPath(key);
+        await gate.WaitAsync(ct);
+        try { return entries.ContainsKey(path) ? await File.ReadAllBytesAsync(path, ct) : null; }
+        catch (IOException) { return null; }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Swaps a preview for a smaller one if it is still the one that was read. Its age is kept.</summary>
+    public async Task<bool> ReplaceAsync(string key, long expectedLength, ReadOnlyMemory<byte> bytes, CancellationToken ct = default)
+    {
+        if (bytes.Length == 0 || bytes.Length > maxEntryBytes) throw new ArgumentOutOfRangeException(nameof(bytes));
+        var path = EntryPath(key);
+        await gate.WaitAsync(ct);
+        var temporary = Path.Combine(directory, $"{Guid.NewGuid():N}.tmp");
+        try
+        {
+            if (!entries.TryGetValue(path, out var entry) || entry.Length != expectedLength) return false;
+            await using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                await output.WriteAsync(bytes, ct);
+                await output.FlushAsync(ct);
+                output.Flush(flushToDisk: true);
+            }
+            File.SetLastWriteTimeUtc(temporary, entry.DiskTimestamp);
+            File.Move(temporary, path, overwrite: true);
+            Track(path, bytes.Length, entry.Accessed, entry.DiskTimestamp);
+            return true;
+        }
+        finally
+        {
+            try { if (File.Exists(temporary)) File.Delete(temporary); }
+            finally { gate.Release(); }
+        }
+    }
+
+    /// <summary>Lets a preview follow its file to a new name or folder.</summary>
+    public async Task MoveAsync(CachedMedia from, CachedMedia to, CancellationToken ct = default)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            foreach (var pixels in Sizes)
+            {
+                string source = EntryPath(Key(from, pixels)), target = EntryPath(Key(to, pixels));
+                if (source == target || !entries.TryGetValue(source, out var entry)) continue;
+                try { File.Move(source, target, overwrite: true); }
+                catch (IOException) { continue; } // It is made again when needed.
+                Forget(source);
+                Track(target, entry.Length, entry.Accessed, entry.DiskTimestamp);
+            }
         }
         finally { gate.Release(); }
     }
@@ -208,11 +294,7 @@ public sealed class ThumbnailCache : IDisposable
         try
         {
             var targets = new List<Entry>();
-            foreach (var entry in entries.Values)
-            {
-                var name = Path.GetFileNameWithoutExtension(entry.Path);
-                if (name is not null && keys.Contains(name)) targets.Add(entry);
-            }
+            foreach (var key in keys) if (entries.TryGetValue(EntryPath(key), out var found)) targets.Add(found);
             long count = 0, bytes = 0;
             foreach (var entry in targets)
             {

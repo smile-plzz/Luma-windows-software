@@ -142,7 +142,7 @@ public sealed partial class MainWindow : Window
             {
                 cache = await Task.Run(() => new ThumbnailCache(
                     Path.Combine(AppSettings.LocalRoot, "thumbnails"),
-                    Math.Clamp(settings.CacheGiB, 1, 32) * 1024L * 1024 * 1024));
+                    CacheLimit));
             }
             catch (IOException)
             {
@@ -175,6 +175,7 @@ public sealed partial class MainWindow : Window
             UpdateLoadingVeil(detail: "Restoring your previous view and position…", percent: 92);
             await RestorePlace();
             ShowWelcomeIfNew();
+            PreparePreviewUpkeep();
         }
         finally
         {
@@ -221,6 +222,8 @@ public sealed partial class MainWindow : Window
         searchCancellation?.Cancel();
         preparationCancellation?.Cancel();
         mapBackfillCts?.Cancel();
+        limitTimer.Stop();
+        upkeepCancellation?.Cancel();
         try { Task.WaitAll(SnapshotCacheTasks(), TimeSpan.FromSeconds(2)); } catch (Exception) { /* Pending work must finish before releasing cache ownership. */ }
         cache?.Dispose();
         App.Current.Exit();
@@ -365,6 +368,7 @@ var found = (await catalog.SourceCountsAsync()).Values.Sum() - before;
             scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); ShowElapsed(); Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed;
             AddSourceButton.IsEnabled = true;
             await LoadSources(); if(!published && ready) await Refresh();
+            StartPreviewUpkeep(cleanup: published);
         }
     }
     private void CancelScan(object sender, RoutedEventArgs e) { scanCancellation?.Cancel(); preparationCancellation?.Cancel(); Status.Text = "Pausing…"; Note("Pause requested."); }

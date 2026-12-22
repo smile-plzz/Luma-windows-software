@@ -45,6 +45,39 @@ public sealed class WindowsTests
     }
 
     [Theory]
+    [InlineData(255, 0xFF, 0xD8)] // Opaque pictures become JPEG.
+    [InlineData(0, 0, 0)]         // A picture whose transparency is unusable is left as it was.
+    [InlineData(-1, 0x89, 0x50)]  // Partly see-through pictures stay PNG.
+    public async Task LargePreviewsBecomeSmall(int alpha, int first, int second)
+    {
+        const int width = 640, height = 360;
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true))
+        {
+            // 32-bit BMP with a V4 header, as Windows returns for videos.
+            writer.Write((ushort)0x4D42); writer.Write(122 + width * height * 4); writer.Write(0); writer.Write(122);
+            writer.Write(108); writer.Write(width); writer.Write(-height); writer.Write((ushort)1); writer.Write((ushort)32); writer.Write(3);
+            writer.Write(width * height * 4); writer.Write(0); writer.Write(0); writer.Write(0); writer.Write(0);
+            writer.Write(0x00FF0000); writer.Write(0x0000FF00); writer.Write(0x000000FF); writer.Write(0xFF000000);
+            writer.Write(new byte[108 - 56]);
+            for (var y = 0; y < height; y++) for (var x = 0; x < width; x++)
+            { writer.Write((byte)x); writer.Write((byte)y); writer.Write((byte)200); writer.Write((byte)(alpha < 0 ? (x < 320 ? 0 : 255) : alpha)); }
+        }
+        var small = await new WindowsThumbnailGenerator().CompactAsync(stream.ToArray(), CancellationToken.None);
+        if (first == 0) { Assert.Null(small); return; }
+        Assert.NotNull(small);
+        Assert.Equal(first, small[0]); Assert.Equal(second, small[1]);
+        Assert.InRange(small.Length, 100, PreviewCare.CompactBytes);
+        using var input = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
+        await input.WriteAsync(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(small));
+        var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(input);
+        Assert.Equal((320u, 180u), (decoder.PixelWidth, decoder.PixelHeight));
+        var pixels = (await decoder.GetPixelDataAsync()).DetachPixelData();
+        if (alpha >= 0) Assert.InRange(pixels[4 * (90 * 320 + 200) + 2], 190, 210);
+        Assert.Null(await new WindowsThumbnailGenerator().CompactAsync(new byte[70_000], CancellationToken.None));
+    }
+
+    [Theory]
     [InlineData("jpg")]
     [InlineData("png")]
     public async Task EverydayImageFormatsProducePreviewAndDimensions(string extension)

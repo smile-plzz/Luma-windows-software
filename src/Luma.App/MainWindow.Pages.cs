@@ -275,15 +275,16 @@ public sealed partial class MainWindow
         var choices = new List<SourceChoice> { new(null, "All folders and drives") };
         choices.AddRange(sources.Select(s => new SourceChoice(s.Id, SourceName(s, labels), s.IsOnline, s.RootPath)));
 
-        body.Children.Add(PageText("Luma saves small previews on this PC so you can browse while a drive is unplugged."));
+        body.Children.Add(PageText("Luma saves small previews on this PC so you can browse while a drive is unplugged. It creates missing ones, and removes ones nothing uses any more, while you are not using it."));
         var limit = new NumberBox { Minimum = 1, Maximum = 32, Value = settings.CacheGiB, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
         limit.ValueChanged += (_, _) =>
         {
             if (double.IsNaN(limit.Value)) { limit.Value = settings.CacheGiB; return; }
             settings.CacheGiB = (int)Math.Clamp(limit.Value, 1, 32);
             settings.Save();
+            limitTimer.Stop(); limitTimer.Start();
         };
-        body.Children.Add(SettingRow("\uEDA2", "Preview space limit (GiB)", "Applies next time Luma starts. The oldest previews are removed first.", limit));
+        body.Children.Add(SettingRow("\uEDA2", "Preview space limit (GiB)", "When full, the previews you have not looked at for longest are removed first.", limit));
 
         body.Children.Add(PageHeading("Previews"));
         var scope = new ComboBox { ItemsSource = choices, SelectedIndex = Math.Max(0, choices.FindIndex(c => c.Id == storageScope)), MinWidth = 180 };
@@ -295,14 +296,13 @@ public sealed partial class MainWindow
         {
             var id = storageScope;
             var coverage = await UseCache(() => Preparation.InspectAsync(id));
-            if (storageScope == id) stats.Text = $"{coverage.Cached:N0} / {coverage.Total:N0} current previews saved\nTotal cache: {coverage.CacheBytes / 1048576d:N1} / {coverage.CacheLimitBytes / 1048576d:N0} MiB";
+            if (storageScope == id) stats.Text = $"{coverage.Cached:N0} / {coverage.Total:N0} current previews saved\nSpace used: {coverage.CacheBytes / 1048576d:N1} of {coverage.CacheLimitBytes / 1048576d:N0} MiB" + (upkeepStatus.Length > 0 ? "\n" + upkeepStatus : "");
         }
         scope.SelectionChanged += async (_, _) => { storageScope = (scope.SelectedItem as SourceChoice)?.Id; await Guard(UpdateStats); };
         body.Children.Add(Card(stats));
-        body.Children.Add(ActionRow("\uE90F", "Repair", "Create previews that are missing.", "Repair missing previews", () => RunPreviewMaintenance(storageScope, false)));
+        body.Children.Add(ActionRow("\uE90F", "Repair", "Create missing previews now, and try files that failed before.", "Repair missing previews", () => RunPreviewMaintenance(storageScope, false)));
         body.Children.Add(ActionRow("\uE72C", "Rebuild", "Make them again. Offline previews are kept.", "Rebuild previews", () => RunPreviewMaintenance(storageScope, true)));
-        body.Children.Add(ActionRow("\uE74D", "Clear", "Offline drives show no previews until reconnected.", "Clear selected previews", () => ClearScopedPreviews(storageScope)));
-        body.Children.Add(ActionRow("\uEA99", "Clean up", "Remove previews nothing uses any more, for all folders and drives.", "Clean unused previews", CleanUnusedPreviews));
+        body.Children.Add(ActionRow("\uE74D", "Clear", "They come back as you browse, or after Luma restarts. Drives must be connected.", "Clear selected previews", () => ClearScopedPreviews(storageScope)));
         await UpdateStats();
     }
     private string? storageScope;
