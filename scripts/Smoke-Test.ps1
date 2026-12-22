@@ -170,7 +170,11 @@ try {
         if (!(Find-Control 'Back to library')) { Invoke-Control 'Settings' }
         $nameIs = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
         $isItem = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem)
-        $tab = (Find-Id 'Tabs').FindFirst([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.AndCondition]::new($nameIs,$isItem))
+        $tab = $null
+        for ($j = 0; $j -lt 40 -and !$tab; $j++) {
+            $tab = try { (Find-Id 'Tabs').FindFirst([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.AndCondition]::new($nameIs,$isItem)) } catch [System.Windows.Automation.ElementNotAvailableException] { $null }
+            if (!$tab) { Start-Sleep -Milliseconds 250 }
+        }
         if (!$tab) { throw "Settings tab was not found: $Name" }
         $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Start-Sleep -Milliseconds 700
