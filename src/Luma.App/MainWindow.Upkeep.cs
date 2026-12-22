@@ -63,6 +63,12 @@ public sealed partial class MainWindow
         {
             await Task.Delay(TimeSpan.FromSeconds(AppSettings.IsSmokeTest ? 1 : 10), ct);
             await WaitForQuiet(ct);
+            upkeepStatus = "Checking and backing up the library file";
+            if (await catalog.BackUpIfDueAsync(TimeSpan.FromDays(7), ct) == CatalogBackup.Damaged)
+            {
+                DispatcherQueue.TryEnqueue(() => Notify("The library file is damaged. Close and open Luma to repair it from its last backup. Your photos are not affected.", true));
+                return;
+            }
             if (cleanupDue)
             {
                 upkeepStatus = "Removing unused previews";
