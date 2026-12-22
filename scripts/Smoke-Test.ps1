@@ -297,7 +297,7 @@ try {
     if ($coverage.Current.Name -notlike '260 / 260 current previews saved*') { throw 'Offline coverage is incomplete.' }
     $coverage.Current.Name | Set-Content artifacts/qa/offline-coverage.txt
     Write-SmokeStep "Repair finished; testing offline disconnect & Memories"
-    (Wait-Control 'Close').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-Id 'CloseButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     # Make only the isolated synthetic fixture source unavailable, then re-query the cached library.
     $fixtureRoot = Join-Path $smokeRoot "Fixture originals"
     if (!(Test-Path $fixtureRoot)) { throw 'Isolated smoke fixture root was not found.' }
@@ -321,7 +321,7 @@ try {
 
     (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     if ((Find-Id 'StorageCoverage').Current.Name -notlike '260 / 260 current previews saved*') { throw 'Offline coverage was lost.' }
-    (Wait-Control 'Close').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-Id 'CloseButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 
     # Reconnect without scanning; keep the existing cards and selection, and leave
     # a newly added file undiscovered until an explicit rescan is requested.
@@ -596,7 +596,7 @@ try {
     'PASS: deep visible anchor and inset restored; earlier items preserve position; source/folder/month survive offline restart; Reset returns to start; both import phases and accessible help verified.' | Set-Content artifacts/qa/final-experience.txt
     (Wait-Control 'Activity').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Pause current work' | Out-Null
-    (Wait-Control 'Close').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    (Find-Id 'CloseButton').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Manage sources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Remove from Luma').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Remove source from Luma?' | Out-Null
