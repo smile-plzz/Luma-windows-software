@@ -11,6 +11,14 @@ The format is based on Keep a Changelog. Plain language, no em-dashes.
 - Gallery tiles stretch to fill the window width, with tighter gaps and no borders.
 - New installs start with natural photo proportions. Existing installs keep their current layout.
 - Drag and drop now also works from the natural proportions and Moments layouts.
+- One header row replaces the header, toolbar and month bar: title and count, All/Photos/Videos, search, then Filters, View and More. Sort moved into View; Refresh, Select, Details and organizing tools moved into More.
+- The sidebar lists albums, smart collections, folders and drives directly instead of in dropdowns, and shrinks to icons in narrow windows. Offline drives show a hollow dot. Drop photos on any album to add them.
+- Choosing a view, album, collection or drive now switches to it instead of combining with the previous one. Search `is:fav` inside an album to combine.
+- A date scrubber on the right edge replaces the Older/Newer month buttons and Jump to day. It moves through the timeline without filtering it. To show one month only, use Month in Filters.
+- Routine notices are short toasts. Errors still stay until you dismiss them. Background work shows in one status line in the sidebar.
+
+### Removed (v0.8 redesign)
+- `Ctrl+H` and the header toggle, because the header is now a single row.
 
 ### Planned for v1.0.0
 - Stability: XAML refresh crash investigation, global exception handler and local crash reports, SQLite catalog quick check and repair path, low disk handling, settings resilience.

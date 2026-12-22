@@ -76,12 +76,7 @@ public sealed partial class MainWindow
                 ready=false;
                 Sources.SelectedItem=((IEnumerable<SourceChoice>)Sources.ItemsSource).FirstOrDefault(s=>s.Id==source.Id);
                 FolderFilter.Text=""; SearchBox.Text=""; AlbumsBox.SelectedItem=null; SmartCollectionsBox.SelectedItem=null;
-                filterOrientation=null; OrientationFilterBox.SelectedIndex=0;
-                filterMinLength=null; MinSizeFilterBox.SelectedIndex=0;
-                filterUntaggedOnly=false; UntaggedFilterToggle.IsChecked=false;
-                filterHasGpsOnly=false; HasGpsFilterToggle.IsChecked=false;
-                activeMapBounds=null; FilterFromDate.Date=null; FilterToDate.Date=null; DayJumpPicker.Date=null; TagFilterBox.SelectedItem=null;
-                Navigation.SelectedIndex=0; MemoryDate.Visibility=Visibility.Collapsed; Heading.Text="Library"; ClearDateRange();
+                ClearFilterControls(); Navigation.SelectedIndex=-1; MemoryDate.Visibility=Visibility.Collapsed;
                 ready=true;
                 await Refresh();
             })));
@@ -235,7 +230,7 @@ public sealed partial class MainWindow
         var scope = targetSource?.RootPath ?? "all sources";
         if(rebuild && !await Confirm("Rebuild previews?",$"Regenerate previews for {scope}. Offline or failed previews will be kept. This can take time; you can cancel and run it again.","Rebuild"))return;
         preparing=true; preparationCancellation=new(); CancelButton.Visibility=Visibility.Visible; Busy.IsActive=true;
-        ShowActiveWorkBanner(rebuild ? "Rebuilding previews" : "Repairing missing previews", $"Working on {scope}. Pause anytime; completed previews stay saved.");
+        ShowWork(rebuild ? "Rebuilding previews" : "Repairing missing previews", $"Working on {scope}. Pause anytime; completed previews stay saved.");
         try
         {
             await MaintainCache(async ()=>
@@ -244,7 +239,7 @@ public sealed partial class MainWindow
                 {
                     var msg = $"{(rebuild ? "Rebuilding" : "Repairing")} previews · {n:N0} checked · {scope}";
                     Status.Text = msg;
-                    ShowActiveWorkBanner(rebuild ? "Rebuilding previews" : "Repairing missing previews", msg);
+                    ShowWork(rebuild ? "Rebuilding previews" : "Repairing missing previews", msg);
                 }));
                 string message;
                 if(rebuild)
@@ -261,7 +256,7 @@ public sealed partial class MainWindow
             });
         }
         catch(OperationCanceledException) { Notify("Preview work paused. Completed previews are saved; retry Repair or Rebuild from Storage & previews."); }
-        finally { preparing=false; HideActiveWorkBanner(); if(ready) { CancelButton.Visibility=Visibility.Collapsed; Busy.IsActive=false; Status.Text="Preview maintenance finished"; } }
+        finally { preparing=false; HideWork(); if(ready) { CancelButton.Visibility=Visibility.Collapsed; Busy.IsActive=false; Status.Text="Preview maintenance finished"; } }
     }
     private async Task ClearScopedPreviews(string? id)
     {

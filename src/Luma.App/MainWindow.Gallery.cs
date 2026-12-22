@@ -33,7 +33,6 @@ public sealed partial class MainWindow
     private IReadOnlyList<MonthBucket> monthBuckets = Array.Empty<MonthBucket>();
     private LibraryQuery? monthQuery;
     private long libraryTotal;
-    private bool monthBarDismissed;
 
     // Visual Filter Fields
     private string? filterOrientation;
@@ -44,7 +43,7 @@ public sealed partial class MainWindow
 
     private int cachedAlbumsCount, cachedCollectionsCount, cachedSourcesCount;
 
-    private bool IsMemories => Navigation.SelectedItem?.ToString() == "On this day";
+    private bool IsMemories => NavKey == "Memories";
     private DateOnly MemoryDay => DateOnly.FromDateTime((MemoryDate.Date ?? DateTimeOffset.Now).LocalDateTime);
     private bool Grouped => settings.GroupIndex > 0 && settings.SortIndex is 0 or 1 or 4;
     private string? SelectedAlbum => (AlbumsBox.SelectedItem as Album)?.Id;
@@ -75,62 +74,9 @@ public sealed partial class MainWindow
             _ => 0
         };
         ApplyLayoutModeVisibility();
-        ApplyCollapsibleState(animate: false);
-    }
-
-    private void ApplyCollapsibleState(bool animate = true)
-    {
-        var showSidebar = !settings.SidebarCollapsed;
-        var sidebarWasVisible = SidebarPanel.Visibility == Visibility.Visible;
-        SidebarColumn.Width = settings.SidebarCollapsed ? new GridLength(0) : new GridLength(224);
-        SidebarPanel.Visibility = showSidebar ? Visibility.Visible : Visibility.Collapsed;
-        if (animate && showSidebar && !sidebarWasVisible) AnimatePanelEntrance(SidebarPanel, -14f, 0f, 160);
-
-        var showHeader = !settings.HeaderCollapsed;
-        var headerWasVisible = GalleryToolbarRow.Visibility == Visibility.Visible;
-        GalleryToolbarRow.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
-        HeaderCollapseIcon.Glyph = settings.HeaderCollapsed ? "\uE70D" : "\uE70E";
-        if (animate && showHeader && !headerWasVisible) AnimatePanelEntrance(GalleryToolbarRow, 0f, -8f, 150);
-
-        ViewsSection.Visibility = settings.ViewsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        AlbumsSection.Visibility = settings.AlbumsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        SmartCollectionsSection.Visibility = settings.SmartCollectionsExpanded ? Visibility.Visible : Visibility.Collapsed;
-        SourcesSection.Visibility = settings.SourcesExpanded ? Visibility.Visible : Visibility.Collapsed;
-        AnimateChevronRotation(ViewsChevron, settings.ViewsExpanded);
-        AnimateChevronRotation(AlbumsChevron, settings.AlbumsExpanded);
-        AnimateChevronRotation(SmartCollectionsChevron, settings.SmartCollectionsExpanded);
-        AnimateChevronRotation(SourcesChevron, settings.SourcesExpanded);
-        UpdateSidebarCounts();
-    }
-
-    private void UpdateSidebarCounts(int? albumsCount = null, int? collectionsCount = null, int? sourcesCount = null)
-    {
-        if (albumsCount.HasValue) cachedAlbumsCount = albumsCount.Value;
-        if (collectionsCount.HasValue) cachedCollectionsCount = collectionsCount.Value;
-        if (sourcesCount.HasValue) cachedSourcesCount = sourcesCount.Value;
-
-        ViewsHeaderLabel.Text = "Views";
-        AlbumsHeaderLabel.Text = settings.AlbumsExpanded ? "Albums" : $"Albums ({cachedAlbumsCount})";
-        SmartCollectionsHeaderLabel.Text = settings.SmartCollectionsExpanded ? "Smart collections" : $"Smart collections ({cachedCollectionsCount})";
-        SourcesHeaderLabel.Text = settings.SourcesExpanded ? "Folders & drives" : $"Folders & drives ({cachedSourcesCount})";
-    }
-
-    private void ToggleSidebar(object sender, RoutedEventArgs e)
-    {
-        settings.SidebarCollapsed = !settings.SidebarCollapsed;
         ApplyCollapsibleState();
-        settings.Save();
-        if (settings.LayoutMode != "Uniform") RebuildAdaptiveRows();
     }
 
-    private void ToggleHeader(object sender, RoutedEventArgs e)
-    {
-        settings.HeaderCollapsed = !settings.HeaderCollapsed;
-        ApplyCollapsibleState();
-        settings.Save();
-    }
-
-    private void ToggleViewsSection(object sender, RoutedEventArgs e) { settings.ViewsExpanded = !settings.ViewsExpanded; ApplyCollapsibleState(); settings.Save(); }
     private void ToggleAlbumsSection(object sender, RoutedEventArgs e) { settings.AlbumsExpanded = !settings.AlbumsExpanded; ApplyCollapsibleState(); settings.Save(); }
     private void ToggleSmartCollectionsSection(object sender, RoutedEventArgs e) { settings.SmartCollectionsExpanded = !settings.SmartCollectionsExpanded; ApplyCollapsibleState(); settings.Save(); }
     private void ToggleSourcesSection(object sender, RoutedEventArgs e) { settings.SourcesExpanded = !settings.SourcesExpanded; ApplyCollapsibleState(); settings.Save(); }
@@ -164,7 +110,7 @@ public sealed partial class MainWindow
     private async void OnGalleryScrollViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
         SchedulePlaceSave();
-        UpdateVisibleTimeRange();
+        ScheduleScrubberUpdate();
         if (!ready || restoringPlace || exhausted) return;
         if (sender is not ScrollViewer sv || sv.ScrollableHeight <= 0) return;
 
@@ -200,7 +146,7 @@ public sealed partial class MainWindow
             foreach (var card in cards.Where(c => c.Realized).ToArray())
                 _ = LoadThumbnail(card);
         }
-        UpdateVisibleTimeRange();
+        ScheduleScrubberUpdate();
     }
 
     private async void StackModeChanged(object sender, RoutedEventArgs e)
@@ -382,8 +328,8 @@ public sealed partial class MainWindow
     private LibraryQuery CurrentQuery() => new(
         SelectedSource,
         SearchBox.Text.Trim(),
-        Navigation.SelectedItem?.ToString() == "Photos" ? "photo" : Navigation.SelectedItem?.ToString() == "Videos" ? "video" : null,
-        Navigation.SelectedItem?.ToString() == "Favorites",
+        kindFilter,
+        NavKey == "Favorites" || (SmartCollectionsBox.SelectedItem as SmartCollection)?.Favorite == true,
         (MediaSort)settings.SortIndex,
         0,
         120,
@@ -426,12 +372,13 @@ public sealed partial class MainWindow
             JustifiedRowsList.ItemsSource = null;
             cards.Clear(); groups.Clear(); justifiedRows.Clear(); adaptiveSelectedCards.Clear();
             activeQuery = CurrentQuery();
+            UpdateHeading();
             galleryScroll?.ChangeView(null, 0, null, true);
             adaptiveScroll?.ChangeView(null, 0, null, true);
             EmptyState.Visibility = Visibility.Collapsed;
             Busy.IsActive = true;
             GalleryLoadingBar.Visibility = Visibility.Visible;
-            if (!scanning && !preparing) Status.Text = "Loading moments…";
+            if (!scanning && !preparing) Status.Text = "Loading…";
 
             _ = Task.Run(async () =>
             {
@@ -502,7 +449,7 @@ public sealed partial class MainWindow
 
             await LoadFolders(token);
             SchedulePlaceSave();
-            UpdateVisibleTimeRange();
+            ScheduleScrubberUpdate();
         }
         catch (OperationCanceledException) { }
         finally
@@ -586,12 +533,12 @@ public sealed partial class MainWindow
             exhausted = page.Items.Count < query.Limit || loadedStart + cards.Count >= total;
             UpdateEmptyState();
             LibrarySummary.Text = IsMemories
-                ? $"{MemoryDay:MMMM d} · {total:N0} memories · {libraryTotal:N0} library items"
+                ? $"{MemoryDay:MMMM d} · {total:N0} {(total == 1 ? "memory" : "memories")}"
                 : ActiveFilters.Children.Count > 0
                     ? $"{total:N0} of {libraryTotal:N0} items · Filtered"
-                    : $"{total:N0} items";
-            if (!scanning && !preparing) Status.Text = total == 0 ? "" : exhausted ? "You’re all caught up" : "Scroll to explore";
-            UpdateVisibleTimeRange();
+                    : $"{total:N0} {(total == 1 ? "item" : "items")}";
+            if (!scanning && !preparing) Status.Text = IdleStatus;
+            ScheduleScrubberUpdate();
         }
         catch (OperationCanceledException) { }
         finally
@@ -626,54 +573,6 @@ public sealed partial class MainWindow
             if (groups.Count == 0 || groups[^1].Key != card.Group) groups.Add(new(card.Group));
             groups[^1].Add(card);
         }
-    }
-
-    private string? lastVisibleTimeRangeText;
-
-    private void UpdateVisibleTimeRange()
-    {
-        if (cards.Count == 0 || settings.SortIndex is not (0 or 1 or 4))
-        {
-            if (VisibleTimePill.Visibility != Visibility.Collapsed)
-                VisibleTimePill.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        MediaCard? first = null;
-        MediaCard? last = null;
-        for (int i = 0; i < cards.Count; i++)
-        {
-            if (cards[i].Realized) { first = cards[i]; break; }
-        }
-        for (int i = cards.Count - 1; i >= 0; i--)
-        {
-            if (cards[i].Realized) { last = cards[i]; break; }
-        }
-        if (first is null)
-        {
-            first = cards[0];
-            last = cards[Math.Min(11, cards.Count - 1)];
-        }
-        else if (last is null)
-        {
-            last = first;
-        }
-
-        var d0 = first.Date;
-        var d1 = last.Date;
-        var minDate = d0 < d1 ? d0 : d1;
-        var maxDate = d0 > d1 ? d0 : d1;
-
-        var formatted = minDate.Date == maxDate.Date
-            ? $"{minDate:dd MMM yyyy · HH:mm:ss} - {maxDate:HH:mm:ss}"
-            : $"{minDate:dd MMM yyyy HH:mm} - {maxDate:dd MMM yyyy HH:mm}";
-        if (!string.Equals(lastVisibleTimeRangeText, formatted, StringComparison.Ordinal))
-        {
-            lastVisibleTimeRangeText = formatted;
-            VisibleTimeRange.Text = formatted;
-        }
-        if (VisibleTimePill.Visibility != Visibility.Visible)
-            VisibleTimePill.Visibility = Visibility.Visible;
     }
 
     private static T? Descendant<T>(DependencyObject parent) where T : DependencyObject
@@ -943,14 +842,9 @@ public sealed partial class MainWindow
             };
             ActiveFilters.Children.Add(button);
         }
-        if (SelectedSource is not null) Add("Source: " + ((SourceChoice)Sources.SelectedItem).Label, () => { Sources.SelectedIndex = 0; FolderFilter.Text = ""; });
-        if (FolderFilter.Text.Length > 0) Add("Folder: " + FolderFilter.Text, () => FolderFilter.Text = "");
         if (SearchBox.Text.Trim().Length > 0) Add("Search: " + SearchBox.Text.Trim(), () => SearchBox.Text = "");
-        if (SelectedAlbum is not null) Add("Album: " + ((Album)AlbumsBox.SelectedItem).Name, () => { AlbumsBox.SelectedItem = null; Heading.Text = Navigation.SelectedItem?.ToString() ?? "Library"; });
-        if (SmartCollectionsBox.SelectedItem is SmartCollection sc) Add("Collection: " + sc.Name, () => { SmartCollectionsBox.SelectedItem = null; Heading.Text = Navigation.SelectedItem?.ToString() ?? "Library"; });
         if (settings.CommonOnly) Add("Everyday formats only", () => { settings.CommonOnly = false; CommonToggle.IsChecked = false; });
         if (!settings.IncludeDescendants) Add("This folder only", () => { settings.IncludeDescendants = true; RecursiveToggle.IsChecked = true; });
-        if (Navigation.SelectedIndex > 0) Add(Navigation.SelectedItem?.ToString() ?? "Category", () => { Navigation.SelectedIndex = 0; Heading.Text = "Library"; MemoryDate.Visibility = Visibility.Collapsed; });
         if (beforeTicks is not null || fromTicks is not null)
         {
             var monthLabel = selectedMonth is not null ? "Month: " + monthBuckets.FirstOrDefault(m => m.Month == selectedMonth)?.Label : "Date range";
@@ -962,40 +856,7 @@ public sealed partial class MainWindow
         if (filterHasGpsOnly) Add("Has GPS", () => { filterHasGpsOnly = false; HasGpsFilterToggle.IsChecked = false; });
         if (activeMapBounds is not null) Add("Map area", () => activeMapBounds = null);
 
-        FilterBar.Visibility = ActiveFilters.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private async void ShowTimeline(object sender, RoutedEventArgs e)
-    {
-        ViewFlyout?.Hide();
-        if (!ready) return;
-        PushNavigationHistory();
-        monthBarDismissed = false;
-        ready = false; Navigation.SelectedIndex = 0; Heading.Text = "Library"; MemoryDate.Visibility = Visibility.Collapsed;
-        settings.SortIndex = 4; settings.GroupIndex = 2; settings.Descending = true; ApplyViewSettings(); settings.Save(); ready = true;
-        ClearDateRange(); await Guard(Refresh);
-    }
-
-    private void HideMonthBrowser(object sender, RoutedEventArgs e)
-    {
-        monthBarDismissed = true;
-        MonthBrowser.Visibility = Visibility.Collapsed;
-    }
-
-    private async void NavigationChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!ready || restoringPlace) return;
-        PushNavigationHistory();
-        Heading.Text = Navigation.SelectedItem?.ToString() ?? "Library";
-        ready = false;
-        MemoryDate.Visibility = IsMemories ? Visibility.Visible : Visibility.Collapsed;
-        if (IsMemories) { MemoryDate.MaxDate = DateTimeOffset.Now; MemoryDate.Date = DateTimeOffset.Now; settings.GroupIndex = 1; GroupBox.SelectedIndex = 1; settings.Descending = true; DescendingButton.IsChecked = true; }
-        if (IsMemories)
-        {
-            settings.SortIndex = 4; SortBox.SelectedIndex = 4;
-            if (settings.GroupIndex == 0) { settings.GroupIndex = 2; GroupBox.SelectedIndex = 2; }
-        }
-        AlbumsBox.SelectedItem = null; SmartCollectionsBox.SelectedItem = null; ready = true; settings.Save(); ClearDateRange(); await Guard(Refresh);
+        FilterBar.Visibility = FilterBadge.Visibility = ActiveFilters.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void MemoryDateChanged(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
@@ -1007,10 +868,8 @@ public sealed partial class MainWindow
     private async void FilterChanged(object sender, SelectionChangedEventArgs e)
     {
         if (suppressFilterEvents > 0 || !ready || restoringPlace) return;
-        if (ReferenceEquals(sender, Sources) && SelectedSource == activeQuery?.SourceId && Sources.SelectedItem is not null && activeQuery is not null) return;
         if (ReferenceEquals(sender, SortBox) && Math.Max(0, SortBox.SelectedIndex) == settings.SortIndex && activeQuery is not null) return;
         PushNavigationHistory();
-        if (ReferenceEquals(sender, Sources)) FolderFilter.Text = "";
         settings.SortIndex = Math.Max(0, SortBox.SelectedIndex);
         if (settings.SortIndex == 1) { settings.Descending = false; DescendingButton.IsChecked = false; }
         settings.Save(); ClearDateRange(); await Guard(Refresh);
@@ -1181,16 +1040,6 @@ public sealed partial class MainWindow
         await ChooseMonth(month);
     }
 
-    private async void JumpToExactDay(CalendarDatePicker sender, CalendarDatePickerDateChangedEventArgs args)
-    {
-        if (!ready || restoringPlace || DayJumpPicker.Date is not DateTimeOffset picked) return;
-        PushNavigationHistory();
-        selectedMonth = null;
-        fromTicks = DateTime.SpecifyKind(picked.Date, DateTimeKind.Local).ToUniversalTime().Ticks;
-        beforeTicks = DateTime.SpecifyKind(picked.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime().Ticks - 1;
-        await Guard(() => RefreshGallery(true));
-    }
-
     private async Task ChooseMonth(MonthBucket month)
     {
         searchCancellation?.Cancel();
@@ -1198,17 +1047,6 @@ public sealed partial class MainWindow
         var date = DateTime.ParseExact(month.Month + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         SetMonth(date);
         await Guard(() => RefreshGallery(true));
-    }
-
-    private int FindSelectedMonthIndex()
-    {
-        if (selectedMonth is null) return -1;
-        for (int i = 0; i < monthBuckets.Count; i++)
-        {
-            if (string.Equals(monthBuckets[i].Month, selectedMonth, StringComparison.Ordinal))
-                return i;
-        }
-        return -1;
     }
 
     private void UpdateMonthNavigationControls()
@@ -1219,13 +1057,7 @@ public sealed partial class MainWindow
             var matched = selectedMonth is null ? null : monthBuckets.FirstOrDefault(m => string.Equals(m.Month, selectedMonth, StringComparison.Ordinal));
             if (!ReferenceEquals(DateJump.SelectedItem, matched))
                 DateJump.SelectedItem = matched;
-            MonthBrowser.Visibility = !monthBarDismissed && !IsMemories && settings.SortIndex is 0 or 1 or 4
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            var monthIndex = FindSelectedMonthIndex();
-            NewerMonthButton.IsEnabled = monthIndex > 0;
-            OlderMonthButton.IsEnabled = monthBuckets.Count > 0 && monthIndex < monthBuckets.Count - 1;
-            AllMonthsButton.IsEnabled = selectedMonth is not null || fromTicks is not null || beforeTicks is not null;
+            UpdateScrubber();
         }
         finally
         {
@@ -1233,23 +1065,11 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void ClearMonth(object sender, RoutedEventArgs e) { ClearDateRange(); DayJumpPicker.Date = null; await Guard(() => RefreshGallery(true)); }
-    private async void NewerMonth(object sender, RoutedEventArgs e)
-    {
-        var index = FindSelectedMonthIndex();
-        if (index > 0) await ChooseMonth(monthBuckets[index - 1]);
-    }
-    private async void OlderMonth(object sender, RoutedEventArgs e)
-    {
-        var index = FindSelectedMonthIndex();
-        if (index + 1 < monthBuckets.Count) await ChooseMonth(monthBuckets[index + 1]);
-    }
-
     private void SelectModeChanged(object sender, RoutedEventArgs e)
     {
         if (!ready) return;
         MediaGrid.SelectionMode = SelectMode.IsChecked == true ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Extended;
-        SelectionHint.Visibility = SelectMode.IsChecked == true && GetSelectedCards().Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SelectionHint.Visibility = SelectMode.IsChecked ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SelectLoaded(object sender, RoutedEventArgs e)
@@ -1267,15 +1087,14 @@ public sealed partial class MainWindow
 
     private async void ResetFilters(object sender, RoutedEventArgs e)
     {
+        FiltersFlyout.Hide();
         PushNavigationHistory();
-        ready = false; SearchBox.Text = ""; FolderFilter.Text = ""; AlbumsBox.SelectedItem = null; SmartCollectionsBox.SelectedItem = null; Sources.SelectedIndex = 0; Navigation.SelectedIndex = 0;
-        filterOrientation = null; OrientationFilterBox.SelectedIndex = 0;
-        filterMinLength = null; MinSizeFilterBox.SelectedIndex = 0;
-        filterUntaggedOnly = false; UntaggedFilterToggle.IsChecked = false;
-        filterHasGpsOnly = false; HasGpsFilterToggle.IsChecked = false;
-        activeMapBounds = null; FilterFromDate.Date = null; FilterToDate.Date = null; DayJumpPicker.Date = null; TagFilterBox.SelectedItem = null;
-        settings.CommonOnly = false; settings.IncludeDescendants = true; CommonToggle.IsChecked = false; RecursiveToggle.IsChecked = true; settings.Save(); ready = true;
-        Heading.Text = "Library"; MemoryDate.Visibility = Visibility.Collapsed; ClearDateRange(); await Guard(Refresh);
+        ready = false;
+        ClearFilterControls();
+        LeaveScopes();
+        Navigation.SelectedIndex = 0; SetKind(null); MemoryDate.Visibility = Visibility.Collapsed;
+        settings.Save(); ready = true;
+        await Guard(Refresh);
     }
 
     private void InspectorChanged(object sender, RoutedEventArgs e)
@@ -1307,7 +1126,6 @@ public sealed partial class MainWindow
         finally { CancelButton.Visibility = Visibility.Collapsed; }
     }, true);
 
-    private void ScrollTopClicked(object sender, RoutedEventArgs e) => ScrollToTop();
     private void ScrollToTop()
     {
         if (settings.LayoutMode == "Uniform") galleryScroll?.ChangeView(null, 0, null);
@@ -1359,9 +1177,21 @@ public sealed partial class MainWindow
             EmptyIcon.Glyph = "\uE721";
             EmptyTitle.Text = "No matching moments";
             EmptyText.Text = "Try another name, folder or tag, or choose Reset to clear browsing filters.";
-            if (exclusionsActive) EmptyText.Text += " Exclusions are active. Open Refresh -> Manage exclusions to review or restore hidden media.";
+            if (exclusionsActive) EmptyText.Text += " Exclusions are active. Open More, then Manage exclusions, to review or restore hidden media.";
             EmptyClearSearchButton.Visibility = Visibility.Visible;
             if (hasActiveFilters) EmptyResetButton.Visibility = Visibility.Visible;
+        }
+        else if (kindFilter is not null && ActiveFilters.Children.Count == 0)
+        {
+            EmptyIcon.Glyph = kindFilter == "video" ? "\uE714" : "\uE8B9";
+            EmptyTitle.Text = kindFilter == "video" ? "No videos here" : "No photos here";
+            EmptyText.Text = "Choose All at the top to see everything in this view.";
+        }
+        else if (SelectedAlbum is not null && ActiveFilters.Children.Count == 0)
+        {
+            EmptyIcon.Glyph = "\uE93C";
+            EmptyTitle.Text = "This album is empty";
+            EmptyText.Text = "Drag photos onto the album in the sidebar, or select photos and choose Add to album.";
         }
         else if (hasActiveFilters)
         {

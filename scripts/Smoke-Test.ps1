@@ -114,6 +114,30 @@ try {
         for ($j = 0; $j -lt 120; $j++) { $found = Find-Control $Name; if ($found) { return $found }; Start-Sleep -Milliseconds 500 }
         throw "Control did not become available: $Name"
     }
+    function Invoke-Control([string]$Name) {
+        (Wait-Control $Name).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    }
+    function Reset-View {
+        Invoke-Control 'Filters'
+        Invoke-Control 'Reset'
+        Start-Sleep -Milliseconds 400
+    }
+    function Invoke-More([string]$Name) {
+        Invoke-Control 'More options'
+        Invoke-Control $Name
+        Start-Sleep -Milliseconds 300
+    }
+    function Switch-More([string]$Name) {
+        Invoke-Control 'More options'
+        (Wait-Control $Name).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Start-Sleep -Milliseconds 300
+    }
+    function Set-SortOrder([string]$Name) {
+        Invoke-Control 'Gallery view options'
+        (Wait-Control 'Sort order').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        (Wait-Control $Name).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Send-Keystroke '{ESC}'
+    }
     function Save-ScreenCapture([string]$OutputPath) {
         try {
             if (!$window) { return }
@@ -196,7 +220,7 @@ try {
     $nodes = Find-AllNodes
     $names = @($nodes | ForEach-Object { $_.Current.Name })
     $names | Set-Content artifacts/qa/accessibility-tree.txt
-    foreach ($name in @('Library','Search library','+ Add folder or drive','Settings')) {
+    foreach ($name in @('Library','Search library','Add folder or drive','Settings')) {
         if ($names -notcontains $name) { throw "Required control not found: $name" }
     }
     $galleryCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::AutomationIdProperty,'MediaGrid')
@@ -233,7 +257,7 @@ try {
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
     Start-Sleep -Seconds 2
     (Wait-Control 'Favorites').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    Wait-Control '1 of 260 items · Filtered' | Out-Null
+    Wait-Control '1 item' | Out-Null
     Start-Sleep -Milliseconds 300
     Wait-Control 'fixture003.bmp' | Out-Null
     if (Find-Control 'fixture000.bmp') { throw 'Favorites filter included a non-favorite.' }
@@ -242,31 +266,29 @@ try {
     Wait-Control 'fixture000.bmp' | Out-Null
     Write-SmokeStep "Search and Favorites passed; testing albums"
     # Create and use an actual virtual album through the desktop UI.
-    (Wait-Control '+ Album').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-Control 'New album'
     Start-Sleep -Milliseconds 500
     (Find-Id 'DialogInput').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('Smoke album')
     (Wait-Control 'Save').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 1
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('fixture003')
     Wait-Control '1 of 260 items · Filtered' | Out-Null
     Select-Card 'fixture003.bmp'
-    (Wait-Control 'Details').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Switch-More 'Details'
     (Wait-Control 'Add to album…').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Add').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 1
-    (Wait-Control 'Album filter').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Control 'Smoke album (1)').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $search.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
     Start-Sleep -Seconds 1
     Wait-Control 'fixture003.bmp' | Out-Null
     if (Find-Control 'fixture000.bmp') { throw 'Album included a file that was not added.' }
-    (Wait-Control 'Details').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Switch-More 'Details'
+    Reset-View
     Wait-Control 'fixture000.bmp' | Out-Null
     Write-SmokeStep "Albums passed; testing source/folder filter"
     # Select the registered fixture source; folder navigation uses saved catalog data.
-    (Wait-Control 'Source filter').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Start-Sleep -Milliseconds 500
     $nodes = Find-AllNodes
     $sourceItem = $nodes | Where-Object { $_.Current.Name -like '*Fixture originals' } | Select-Object -First 1
@@ -302,21 +324,19 @@ try {
     $fixtureRoot = Join-Path $smokeRoot "Fixture originals"
     if (!(Test-Path $fixtureRoot)) { throw 'Isolated smoke fixture root was not found.' }
     Move-Item $fixtureRoot ($fixtureRoot + ' disconnected')
-    (Wait-Control 'Refresh library').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Update drive status only').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-More 'Update drive status only'
     Start-Sleep -Seconds 2
     Wait-Control 'fixture000.bmp' | Out-Null
     Wait-Control 'Trips' | Out-Null
-    (Wait-Control 'On this day').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    (Wait-Control 'Memories').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Start-Sleep -Seconds 2
     Wait-Control 'fixture003.bmp' | Out-Null
     Wait-Control 'Memory day' | Out-Null
     if (Find-Control 'fixture000.bmp') { throw 'Memories included media without a capture date.' }
     'PASS: On this day shows previous-year captured media from the offline catalog.' | Set-Content artifacts/qa/memories.txt
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     # Restore the smoke fixture ordering after leaving memories.
-    (Wait-Control 'Sort order').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    (Wait-Control 'Date modified').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Set-SortOrder 'Date modified'
     Start-Sleep -Seconds 2
 
     (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -330,8 +350,7 @@ try {
     $beforeReconnect=$gallery.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticalScrollPercent
     Move-Item ($fixtureRoot + ' disconnected') $fixtureRoot
     Copy-Item (Join-Path $fixtureRoot 'fixture000.bmp') (Join-Path $fixtureRoot 'not-indexed-yet.bmp')
-    (Wait-Control 'Refresh library').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Update drive status only').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-More 'Update drive status only'
     Start-Sleep -Seconds 2
     $selected=$gallery.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
     if ($selected.Count -ne 1 -or ($selected[0].GetRuntimeId() -join ',') -ne $beforeSelection) { throw 'Reconnect lost the selected card.' }
@@ -377,8 +396,7 @@ try {
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/dark-gallery.png')
     Write-SmokeStep "Dark theme captured; testing Refresh, Repair, Rebuild"
     # Management is discoverable and works through actual native controls.
-    (Wait-Control 'Refresh library').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Refresh all connected sources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-More 'Refresh all connected sources'
     Wait-Control 'Scan complete: 260 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
     (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Repair missing previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -389,40 +407,34 @@ try {
     Wait-Control 'Rebuilt 260 of 260 previews. Offline, unsupported or capacity-limited previews were preserved.' | Out-Null
     # Non-everyday media is visible by default and the opt-in filter is removable.
     [System.IO.File]::WriteAllBytes((Join-Path $fixtureRoot 'visible-raw.dng'),[byte[]](1,2,3,4))
-    (Wait-Control 'Refresh library').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Refresh all connected sources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-More 'Refresh all connected sources'
     Wait-Control 'Scan complete: 261 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
     Wait-Control 'visible-raw.dng' | Out-Null
-    (Wait-Control 'Gallery view options').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-Control 'Filters'
     (Wait-Control 'Everyday formats only').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Send-Keystroke '{ESC}'
     Wait-Control '260 of 261 items · Filtered' | Out-Null
     if (Find-Control 'visible-raw.dng') { throw 'Everyday-only filter did not apply.' }
     (Wait-Control 'Remove filter: Everyday formats only').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'visible-raw.dng' | Out-Null
-    (Wait-Control 'Gallery view options').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-Control 'Filters'
     (Wait-Control 'Everyday formats only').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
     Send-Keystroke '{ESC}'
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     Wait-Control 'visible-raw.dng' | Out-Null
     if (Find-Control 'Drive tools') { throw 'Legacy maintenance controls are still exposed.' }
     if (Find-Control 'Timeline') { throw 'Timeline is still a duplicate navigation destination.' }
-    (Wait-Control 'Gallery view options').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Show timeline').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Send-Keystroke '{ESC}'
+    Set-SortOrder 'Date taken'
     Wait-Control 'visible-raw.dng' | Out-Null
     if ((Wait-Control 'Settings').Current.IsOffscreen -or (Wait-Control 'Storage & previews').Current.IsOffscreen) { throw 'Pinned maintenance destinations are offscreen.' }
+    Invoke-Control 'Filters'
     (Wait-Control 'Browse month').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Control 'September 2026 · 29').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Send-Keystroke '{ESC}'
     Wait-Control '29 of 261 items · Filtered' | Out-Null
     Wait-Control 'fixture000.bmp' | Out-Null
     if (Find-Control 'visible-raw.dng') { throw 'Month filter included another month.' }
-    (Wait-Control 'Newer month').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Control '1 of 261 items · Filtered' | Out-Null
-    Wait-Control 'visible-raw.dng' | Out-Null
-    (Wait-Control 'Older month').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Control '29 of 261 items · Filtered' | Out-Null
-    (Wait-Control 'Select').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Switch-More 'Select'
     Select-Card 'fixture000.bmp'
     $second=Wait-Control 'fixture001.bmp'; $pattern=$null
     while ($second -and !$second.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) {
@@ -453,10 +465,17 @@ try {
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/months-selection.png')
     (Wait-Control 'Selection actions').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Clear selection').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Select').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
-    (Wait-Control 'All months').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Switch-More 'Select'
+    Reset-View
     Wait-Control '261 items' | Out-Null
-    'PASS: exact month counts and boundaries, older/newer navigation, two-file selection mode, Windows file clipboard and all-month reset.' | Set-Content artifacts/qa/months-selection.txt
+    # The date scrubber jumps to the oldest month without filtering the library.
+    $scrubber=(Wait-Control 'Date scrubber').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    $scrubber.SetValue($scrubber.Current.Maximum)
+    Wait-Control 'fixture259.bmp' | Out-Null
+    Wait-Control '261 items' | Out-Null
+    Reset-View
+    Wait-Control 'visible-raw.dng' | Out-Null
+    'PASS: exact month counts and boundaries, date scrubber jump, two-file selection mode, Windows file clipboard and all-month reset.' | Set-Content artifacts/qa/months-selection.txt
     'PASS: non-everyday file visible by default, filter counts and removal, Reset reveals files, consolidated navigation.' | Set-Content artifacts/qa/filters-navigation.txt
     # Exclusions use the item context menu; restoration remains reachable from an empty gallery.
     function Invoke-ExclusionAction([string]$Name, [string]$ContextAction, [string]$ToolbarAction) {
@@ -474,13 +493,11 @@ try {
         if ($env:CI -eq 'true') {
             throw "Context action not available in CI: $ContextAction"
         }
-        # In unattended/locked local sessions Windows blocks Shift+F10 and WM_CONTEXTMENU; use accessible Organize menu fallback.
-        (Wait-Control 'Organize tools').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        (Wait-Control $ToolbarAction).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        # In unattended/locked local sessions Windows blocks Shift+F10 and WM_CONTEXTMENU; use accessible More menu fallback.
+        Invoke-More $ToolbarAction
     }
     function Open-Exclusions {
-        (Wait-Control 'Refresh library').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        (Wait-Control 'Manage exclusions…').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Invoke-More 'Manage exclusions…'
         Wait-Control 'Library exclusions' | Out-Null
     }
     function Restore-Rule([string]$Prefix) {
@@ -507,7 +524,7 @@ try {
     Invoke-ExclusionAction 'fixture007.bmp' 'Exclude this folder…' 'Exclude selected folder…'
     (Wait-Control 'Exclude').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'No matching moments' | Out-Null
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     Wait-Control '260 items' | Out-Null
     Open-Exclusions
     Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/exclusions.png')
@@ -518,10 +535,9 @@ try {
     Invoke-ExclusionAction 'visible-raw.dng' 'Exclude this file type…' 'Exclude selected file type…'
     (Wait-Control 'Exclude').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'No matching moments' | Out-Null
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     Wait-Control '260 items' | Out-Null
-    (Wait-Control 'Refresh library').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Refresh all connected sources').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Invoke-More 'Refresh all connected sources'
     Wait-Control 'Scan complete: 260 media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.' | Out-Null
     Open-Exclusions; Restore-Rule 'Restore File type:'
     Wait-Control '261 items' | Out-Null
@@ -534,12 +550,11 @@ try {
     'PASS: context folder cancellation, folder/type/source exclusions, persistent filtering through Reset and refresh, empty-library restoration, counts and originals retained.' | Set-Content artifacts/qa/exclusions.txt
     Write-SmokeStep "Exclusions passed; testing deep anchor restart"
     # Save a deep position, restart, and verify a bounded anchored window rather than replaying all earlier pages.
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Sort order').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    (Wait-Control 'Name').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Reset-View
+    Set-SortOrder 'Name'
+    (Wait-Control 'Gallery view options').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     $direction=(Wait-Control 'Descending order').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
     if ($direction.Current.ToggleState -eq [System.Windows.Automation.ToggleState]::On) { $direction.Toggle() }
-    (Wait-Control 'Gallery view options').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Find-Id 'GroupBox').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Control 'None').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Send-Keystroke '{ESC}'
@@ -560,22 +575,22 @@ try {
     (Wait-Control 'Earlier items').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 1
     if ((Wait-Control $anchorName).Current.IsOffscreen) { throw 'Loading earlier items lost the visible anchor.' }
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     Wait-Control 'fixture000.bmp' | Out-Null
     # Persist source, nested folder and month, then reopen entirely from the offline catalog.
-    (Wait-Control 'Months').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    (Wait-Control 'Source filter').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Start-Sleep -Milliseconds 300
     $nodes = Find-AllNodes
     $sourceItem=$nodes | Where-Object { $_.Current.Name -like '*Fixture originals' } | Select-Object -First 1
     $sourceItem.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $folder=Wait-Control 'Trips';$pattern=$null
     while($folder -and !$folder.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$pattern)) { $folder=[System.Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($folder) }
-    $pattern.Select(); Wait-Control '1 of 261 items · Filtered' | Out-Null
+    $pattern.Select(); Wait-Control '1 item' | Out-Null
     Start-Sleep -Seconds 1
     Wait-Control 'fixture007.bmp' | Out-Null
+    Invoke-Control 'Filters'
     (Wait-Control 'Browse month').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     (Wait-Control 'September 2026 · 1').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Send-Keystroke '{ESC}'
     Start-Sleep -Seconds 2
     Close-AppWindow
     $beforeRestart=Get-Content (Join-Path $smokeRoot 'settings.json') -Raw | ConvertFrom-Json
@@ -583,11 +598,11 @@ try {
     Copy-Item (Join-Path $smokeRoot 'settings.json') artifacts/qa/before-offline-restart.json
     Restart-App -DisconnectFixture
     Wait-Control 'fixture007.bmp' | Out-Null
-    if ((Wait-Control 'Folder path').GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'Trips') { throw 'Folder did not survive restart.' }
     $saved=Get-Content (Join-Path $smokeRoot 'settings.json') -Raw | ConvertFrom-Json
+    if ($saved.Place.Folder -ne 'Trips') { throw 'Folder did not survive restart.' }
     if ($saved.Place.Month -ne '2026-09' -or !$saved.Place.SourceId) { throw 'Month/source did not survive restart.' }
     Move-Item ($fixtureRoot + ' disconnected') $fixtureRoot
-    (Wait-Control 'Reset').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Reset-View
     Wait-Control 'fixture000.bmp' | Out-Null
     if ((Wait-Control 'Activity').Current.HelpText -notlike '*elapsed*') { throw 'Activity help text is missing.' }
     $phases=Get-Content (Join-Path $smokeRoot 'import-phases.txt')
@@ -609,11 +624,7 @@ try {
     Wait-Control 'Source removed from Luma. Originals are untouched. Storage cleanup can remove its unused previews.' | Out-Null
     Wait-Control 'A little room for memories' | Out-Null
     if (!(Test-Path (Join-Path $fixtureRoot 'fixture000.bmp'))) { throw 'Source removal changed an original file.' }
-    $albumFilter = Wait-Control 'Album filter'
-    $albumFilter.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
     Wait-Control 'Smoke album (0)' | Out-Null
-    try { $albumFilter.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch { }
-    Send-Keystroke '{ESC}'
     (Wait-Control 'Storage & previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Clean unused previews').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     (Wait-Control 'Clean up').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -629,10 +640,6 @@ try {
     if (Find-Control 'Manage sources') { throw 'Sidebar did not collapse.' }
     (Wait-Control 'Toggle sidebar').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Manage sources' | Out-Null
-    (Wait-Control 'Toggle gallery controls').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    if (Find-Control 'Filters') { throw 'Gallery toolbar did not collapse.' }
-    (Wait-Control 'Toggle gallery controls').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Control 'Filters' | Out-Null
     # Verify Settings dialogs expose feedback, keyboard shortcuts, and safe catalog reset
     (Wait-Control 'Settings').GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Control 'Keyboard shortcuts & tips (F1)' | Out-Null

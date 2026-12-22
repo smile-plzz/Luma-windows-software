@@ -38,12 +38,9 @@ public sealed partial class MainWindow
         try
         {
             SearchBox.Text = sc.Search ?? "";
-            Navigation.SelectedIndex = sc.Kind switch
-            {
-                "photo" => 1,
-                "video" => 2,
-                _ => sc.Favorite == true ? 3 : 0
-            };
+            AlbumsBox.SelectedItem = null; Sources.SelectedIndex = 0; FolderFilter.Text = "";
+            Navigation.SelectedIndex = -1; MemoryDate.Visibility = Visibility.Collapsed;
+            SetKind(sc.Kind);
             filterOrientation = sc.Orientation;
             OrientationFilterBox.SelectedIndex = sc.Orientation switch { "landscape" => 1, "portrait" => 2, "square" => 3, _ => 0 };
             filterUntaggedOnly = sc.UntaggedOnly;
@@ -59,7 +56,7 @@ public sealed partial class MainWindow
             };
             filterHasGpsOnly = sc.HasGpsOnly;
             HasGpsFilterToggle.IsChecked = sc.HasGpsOnly;
-            Heading.Text = sc.Name;
+            UpdateHeading();
             ClearDateRange();
         }
         finally { ready = true; }
@@ -70,8 +67,8 @@ public sealed partial class MainWindow
     {
         var name = await Prompt("Save Smart Collection", "Saves your current search, type, orientation, size, and GPS filters.", "");
         if (string.IsNullOrWhiteSpace(name)) return;
-        var kind = Navigation.SelectedItem?.ToString() switch { "Photos" => "photo", "Videos" => "video", _ => null };
-        bool? fav = Navigation.SelectedItem?.ToString() == "Favorites" ? true : null;
+        var kind = kindFilter;
+        bool? fav = NavKey == "Favorites" ? true : null;
         var id = await catalog.SaveSmartCollectionAsync(
             name,
             search: string.IsNullOrWhiteSpace(SearchBox.Text) ? null : SearchBox.Text.Trim(),
@@ -94,23 +91,26 @@ public sealed partial class MainWindow
 
     private async void DeleteSmartCollection(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
-        if (SmartCollectionsBox.SelectedItem is not SmartCollection sc) return;
+        if ((contextCollection ?? SmartCollectionsBox.SelectedItem as SmartCollection) is not SmartCollection sc) return;
         if (!await Confirm("Delete Smart Collection?", $"Remove saved collection '{sc.Name}'? Originals and catalog media remain untouched.", "Delete")) return;
         await catalog.DeleteSmartCollectionAsync(sc.Id);
         await LoadSmartCollections();
         await Refresh();
     }, true);
 
-    private async void ClearSmartCollection(object sender, RoutedEventArgs e)
-    {
-        SmartCollectionsBox.SelectedItem = null;
-        await Guard(Refresh);
-    }
-
     private async void AlbumChanged(object sender, SelectionChangedEventArgs e)
-    { if (!ready || restoringPlace) return; PushNavigationHistory(); Heading.Text = IsMemories ? "On this day" : (AlbumsBox.SelectedItem as Album)?.Name ?? "Library"; ClearDateRange(); await Guard(Refresh); }
-
-    private async void LeaveAlbum(object sender, RoutedEventArgs e) { AlbumsBox.SelectedItem = null; await Guard(Refresh); }
+    {
+        if (!ready || restoringPlace) return;
+        // Ctrl+click clears a list selection; treat that as going back to the library.
+        if (AlbumsBox.SelectedItem is not Album album) { Navigation.SelectedIndex = 0; return; }
+        PushNavigationHistory();
+        ready = false;
+        LeaveScopes(keepAlbum: true);
+        AlbumsBox.SelectedItem = album;
+        Navigation.SelectedIndex = -1; MemoryDate.Visibility = Visibility.Collapsed;
+        ready = true;
+        ClearDateRange(); await Guard(Refresh);
+    }
 
     private async void NewAlbum(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
@@ -120,14 +120,14 @@ public sealed partial class MainWindow
 
     private async void RenameAlbum(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
-        if (AlbumsBox.SelectedItem is not Album album) return;
+        if ((contextAlbum ?? AlbumsBox.SelectedItem as Album) is not Album album) return;
         var name = await Prompt("Rename album", "Album name", album.Name); if (name is null) return;
-        await catalog.SaveAlbumAsync(name, album.Id); await LoadAlbums(); Heading.Text = name;
+        await catalog.SaveAlbumAsync(name, album.Id); await LoadAlbums(); UpdateHeading();
     }, true);
 
     private async void DeleteAlbum(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
-        if (AlbumsBox.SelectedItem is not Album album) return;
+        if ((contextAlbum ?? AlbumsBox.SelectedItem as Album) is not Album album) return;
         if (!await Confirm("Delete album?", "Only the album is removed. Original files, tags and favorites stay intact.", "Delete album")) return;
         await catalog.DeleteAlbumAsync(album.Id); await LoadAlbums(); await Refresh();
     }, true);
@@ -162,7 +162,7 @@ public sealed partial class MainWindow
             Status.Text = $"Date reading complete · {count:N0} updates saved";
             Notify($"Metadata refreshed for {count:N0} changed files. Unsupported dates use modification time.");
         }
-        finally { scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); WorkElapsed.Text = ""; Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed; if (ready) await Refresh(); }
+        finally { scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); ShowElapsed(); Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed; if (ready) await Refresh(); }
     }
 
     private void StartDrag(object sender, DragItemsStartingEventArgs e) =>
@@ -195,8 +195,8 @@ public sealed partial class MainWindow
 
     private void AlbumDragOver(object sender, DragEventArgs e)
     {
-        if (SelectedAlbum is not null && e.DataView.Contains("Luma.FileSelection.v1"))
-        { e.AcceptedOperation = DataPackageOperation.Copy; e.DragUIOverride.Caption = "Add to selected album · originals stay in place"; e.Handled = true; }
+        if (sender is FrameworkElement { DataContext: Album album } && e.DataView.Contains("Luma.FileSelection.v1"))
+        { e.AcceptedOperation = DataPackageOperation.Copy; e.DragUIOverride.Caption = $"Add to {album.Name} · originals stay in place"; e.Handled = true; }
     }
 
     private async void AlbumDrop(object sender, DragEventArgs e)
@@ -206,9 +206,11 @@ public sealed partial class MainWindow
         {
             await Guard(async () =>
             {
-                if (SelectedAlbum is not string id || !e.DataView.Contains("Luma.FileSelection.v1")) return;
+                if (sender is not FrameworkElement { DataContext: Album album } || !e.DataView.Contains("Luma.FileSelection.v1")) return;
                 var media = JsonSerializer.Deserialize<CachedMedia[]>((string)await e.DataView.GetDataAsync("Luma.FileSelection.v1")) ?? [];
-                await catalog.SetAlbumItemsAsync(id, media, true); await LoadAlbums(); await Refresh();
+                await catalog.SetAlbumItemsAsync(album.Id, media, true); await LoadAlbums();
+                if (SelectedAlbum == album.Id) await Refresh();
+                Notify($"Added {media.Length:N0} {(media.Length == 1 ? "item" : "items")} to {album.Name}.");
             }, true);
         }
         finally { deferral.Complete(); }

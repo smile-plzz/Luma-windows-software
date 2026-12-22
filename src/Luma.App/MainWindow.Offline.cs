@@ -29,7 +29,8 @@ public sealed partial class MainWindow
         FolderNavigation.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
         FolderList.ItemsSource = folders;
         FolderHint.Text = source is null ? "Select a source to browse its folders." :
-            folders.Count == 0 ? "No indexed subfolders here." : "Subfolders · includes nested media";
+            folders.Count == 0 ? "No subfolders here" : "";
+        FolderHint.Visibility = FolderHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateFolderBreadcrumbs(source, parent);
     }
 

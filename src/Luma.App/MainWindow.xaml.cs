@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
     {
         catalog = new(Path.Combine(AppSettings.LocalRoot, "catalog.db"), resolver);
         InitializeComponent();
+        InitializeShell();
         try
         {
             if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
@@ -68,7 +69,7 @@ public sealed partial class MainWindow : Window
         Closed += OnClosed;
         AppWindow.Closing += (_, _) => OnClosed(this, null);
         placeTimer.Tick+=(_,_)=>SavePlace();
-        workTimer.Tick+=(_,_)=>WorkElapsed.Text=workClock.IsRunning ? workClock.Elapsed.ToString(@"hh\:mm\:ss") : "";
+        workTimer.Tick+=(_,_)=>ShowElapsed();
         Activated += async (_, e) =>
         {
             if (e.WindowActivationState != WindowActivationState.Deactivated
@@ -237,7 +238,9 @@ public sealed partial class MainWindow : Window
     {
         recentActivity.Enqueue($"{DateTime.Now:t} · {text}");
         while (recentActivity.Count > 20) recentActivity.Dequeue();
-        var severity = error ? InfoBarSeverity.Error : InfoBarSeverity.Informational;
+        const InfoBarSeverity severity = InfoBarSeverity.Error;
+        if (!error) { Notice.IsOpen = false; ShowToast(text); return; }
+        HideToast();
         Notice.Message = text;
         Notice.Severity = severity;
         Notice.IsOpen = true;
@@ -262,7 +265,7 @@ public sealed partial class MainWindow : Window
             if (changed) InvalidateMapCache(resetBackfillCheck: true);
             if(!changed && Sources.ItemsSource is not null) return;
             var choices = new List<SourceChoice> { new(null, "All sources") };
-            choices.AddRange(all.Select(s => new SourceChoice(s.Id, $"{(s.IsOnline ? "●" : "○")} {(labels.TryGetValue(s.Id, out var label) && label.Length > 0 ? label : s.RootPath)}")));
+            choices.AddRange(all.Select(s => new SourceChoice(s.Id, SourceName(s, labels), s.IsOnline, s.RootPath)));
             suppressFilterEvents++;
             try
             {
@@ -362,7 +365,7 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); WorkElapsed.Text=""; Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed;
+            scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); ShowElapsed(); Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed;
             AddSourceButton.IsEnabled = true;
             await LoadSources(); if(!published && ready) await Refresh();
         }
@@ -381,8 +384,7 @@ public sealed partial class MainWindow : Window
         SelectionBar.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
         if (shouldShow && !wasVisible) AnimatePanelEntrance(SelectionBar, 0f, 10f, 160);
         SelectionCount.Text = $"{selected.Length:N0} selected";
-        SelectionHint.Visibility = selected.Length == 0 && SelectMode.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-
+        
         var spanInfo = "";
         if (selected.Length > 1)
         {
@@ -777,10 +779,6 @@ public sealed partial class MainWindow : Window
     {
         if (HandleShortcut(e)) ToggleSidebar(sender, new RoutedEventArgs());
     }
-    private void ToggleHeaderShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
-    {
-        if (HandleShortcut(e)) ToggleHeader(sender, new RoutedEventArgs());
-    }
     private async void BackHistoryShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
         if (HandleShortcut(e)) await DoNavigateBack();
@@ -1103,7 +1101,7 @@ public sealed partial class MainWindow : Window
             "  Ctrl+A / Esc: Select loaded items / Clear selection or close Map\n" +
             "  Ctrl+C / X / V: Copy, Cut, Paste originals\n" +
             "  F2 / Del: Rename or Batch Rename / Move to Recycle Bin\n" +
-            "  Ctrl+B / Ctrl+H / F5 / F1: Sidebar / Header / Refresh / Shortcuts\n\n" +
+            "  Ctrl+B / F5 / F1: Sidebar / Refresh / Shortcuts\n\n" +
             "Capture date precedence & offline mode:\n" +
             "  Luma reads embedded capture dates (EXIF, QuickTime, XMP) first, then falls back to earliest valid file timestamp.\n" +
             "  GPS & map location metadata are cached locally in Luma's SQLite catalog so revisiting Map View never re-scans unchanged files.\n" +

@@ -145,4 +145,4 @@ public sealed class AppSettings
 }
 
 public sealed record BrowsePlace(string? SourceId = null, string Folder = "", string Search = "", string? AlbumId = null,
-    int Navigation = 0, string? Month = null, string? MemoryDay = null, string? AnchorSource = null, string? AnchorPath = null, double Inset = 0);
+    int Navigation = 0, string? Month = null, string? MemoryDay = null, string? AnchorSource = null, string? AnchorPath = null, double Inset = 0, string? Kind = null);
