@@ -695,18 +695,7 @@ public static class ContrastTheme {
     }
 }
 "@
-        [ContrastTheme]::Set($true)
-        try {
-            Start-Sleep -Seconds 5
-            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/contrast-gallery.png')
-            Invoke-More 'Find anything… (Ctrl+K)'
-            Start-Sleep -Seconds 1
-            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/contrast-palette.png')
-            (Wait-Control 'Command palette').SetFocus(); Send-Keystroke '{ESC}'
-            Open-SettingsTab 'Library'
-            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/contrast-settings.png')
-            Close-Page
-        } finally { [ContrastTheme]::Set($false); Start-Sleep -Seconds 3 }
+        . (Join-Path $PSScriptRoot 'Visual-Check.ps1')
     }
     if ((Wait-Control 'Activity').Current.HelpText -notlike '*elapsed*') { throw 'Activity help text is missing.' }
     $phases=Get-Content (Join-Path $smokeRoot 'import-phases.txt')
