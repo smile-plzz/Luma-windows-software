@@ -112,11 +112,11 @@ public sealed partial class MainWindow : Window
             ApplyTheme();
             if (settings.RestoredFromCorruptedFile)
             {
-                Notify("Corrupted settings were safely reset to defaults; previous file preserved as settings.json.corrupt.", true);
+                Notify("Your settings could not be read, so Luma is using the defaults. The old file is kept as settings.json.corrupt.", true);
             }
             if (!DiskGuard.HasSufficientSpace())
             {
-                Notify("Low disk space on system drive (< 500 MB). Thumbnail generation is paused to safeguard your disk.", true);
+                Notify("Low disk space. New previews are paused until at least 500 MB is free.", true);
             }
             var healthy = await Task.Run(() => catalog.QuickCheckAsync());
             if (!healthy)
@@ -125,9 +125,9 @@ public sealed partial class MainWindow : Window
                 var outcome = await Task.Run(() => catalog.RepairCatalogDetailedAsync());
                 var message = outcome switch
                 {
-                    CatalogRepairOutcome.RestoredFromBackup => "Catalog corruption was detected and restored from backup. Originals are untouched.",
-                    CatalogRepairOutcome.ReinitializedEmpty => "Catalog corruption was detected and no healthy backup was found. Created a clean catalog without touching originals.",
-                    _ => "Catalog repair could not finish automatically. Check disk space or restore a manual backup from Settings."
+                    CatalogRepairOutcome.RestoredFromBackup => "The library file was damaged and has been restored from its backup. Check your latest favorites, tags and albums.",
+                    CatalogRepairOutcome.ReinitializedEmpty => "The library file was damaged and no good backup was found. Luma started an empty library. Add your folders again; your files are untouched.",
+                    _ => "The library file is damaged and could not be repaired. Free some disk space and restart, or restore a backup in Settings, Library."
                 };
                 Notify(message, true);
             }
@@ -228,7 +228,7 @@ public sealed partial class MainWindow : Window
     }
     private async Task Guard(Func<Task> action, bool exclusive = false)
     {
-        if (exclusive && operation) { Notify("Work is already running. Browse freely, or open Activity to pause it before making this change."); return; }
+        if (exclusive && operation) { Notify("Luma is still working. Wait for it to finish, or pause it first.", action: ShowActivityAction); return; }
         if (exclusive) operation = true;
         try { await action(); }
         catch (OperationCanceledException) { Status.Text = "Paused · saved library intact"; }
@@ -236,27 +236,10 @@ public sealed partial class MainWindow : Window
         {
             var redacted = PathRedactor.Redact(ex.ToString());
             try { Directory.CreateDirectory(AppSettings.LocalRoot); File.WriteAllText(Path.Combine(AppSettings.LocalRoot, "last-error.txt"), DateTime.Now + "\n" + redacted); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            Notify(string.IsNullOrWhiteSpace(ex.Message) ? "This action could not finish. Try again; diagnostic details are saved in Luma’s local data folder (last-error.txt)." : ex.Message, true);
+            Notify(string.IsNullOrWhiteSpace(ex.Message) ? "That did not work. Try again. If it keeps happening, use Send feedback in Settings, About." : ex.Message, true);
             Status.Text = "Action could not be completed.";
         }
         finally { if (exclusive) operation = false; }
-    }
-    private void Notify(string text, bool error = false)
-    {
-        recentActivity.Enqueue($"{DateTime.Now:t} · {text}");
-        while (recentActivity.Count > 20) recentActivity.Dequeue();
-        const InfoBarSeverity severity = InfoBarSeverity.Error;
-        if (!error) { Notice.IsOpen = false; ShowToast(text); return; }
-        HideToast();
-        Notice.Message = text;
-        Notice.Severity = severity;
-        Notice.IsOpen = true;
-        if (MapOverlay.Visibility == Visibility.Visible && MapNotice is not null)
-        {
-            MapNotice.Message = text;
-            MapNotice.Severity = severity;
-            MapNotice.IsOpen = true;
-        }
     }
     private async Task LoadSources()
     {
@@ -293,7 +276,6 @@ public sealed partial class MainWindow : Window
                 // Preserve the collection, scroll and selection; only retry visible missing previews.
                 var retry = cards.Where(c => c.Realized && c.Thumbnail is null && c.Item.Media.IsAvailable).ToArray();
                 foreach (var card in retry) _ = LoadThumbnail(card);
-                if (!scanning) Notify("Drive status updated. Your saved library is ready.");
             }
         }
         finally { checkingSources = false; }
@@ -309,14 +291,15 @@ public sealed partial class MainWindow : Window
         var source = await Task.Run(() => resolver.Register(folder)); await Scan(new[] { new SourceInfo(source.Id, source.RootPath, DateTime.UtcNow, true) }, reuseExisting: true);
     }, true);
     private async void RefreshDriveStatus(object sender, RoutedEventArgs e) => await Guard(LoadSources, true);
-    private async void ResumeIndexing(object sender, RoutedEventArgs e) => await Guard(async () =>
+    private async void ResumeIndexing(object sender, RoutedEventArgs e) => await Guard(ResumePausedIndexing, true);
+    private async Task ResumePausedIndexing()
     {
         var pending=(await catalog.IndexingCheckpointsAsync()).Select(c=>c.SourceId).ToHashSet();
         var sources=await Task.Run(()=>catalog.SourcesAsync());
         var connected=sources.Where(s=>pending.Contains(s.Id) && s.IsOnline).ToArray();
-        if(connected.Length==0) { Notify("Reconnect a drive with paused indexing to resume."); return; }
+        if(connected.Length==0) { Notify("Reconnect the drive to continue its scan."); return; }
         await Scan(connected);
-    },true);
+    }
     private Task RescanCurrent() => RefreshSources(SelectedSource);
     private async Task Scan(IEnumerable<SourceInfo> sources, bool reuseExisting = false, bool automatic = false)
     {
@@ -325,6 +308,7 @@ public sealed partial class MainWindow : Window
         bool published = false;
         try
         {
+            var before = (await catalog.SourceCountsAsync()).Values.Sum();
             long count = 0;
             var batch=sources.ToArray(); int sourceNumber=0;
             var scannedIds = new List<string>();
@@ -346,7 +330,7 @@ public sealed partial class MainWindow : Window
             if (scannedIds.Count == 0)
             {
                 Status.Text = $"{count:N0} saved items · Ready";
-                Notify(reuseExisting ? $"Opened {count:N0} saved items without rescanning. Use Refresh to discover changed files." : "No connected sources to rescan. Saved media remains available.");
+                if (reuseExisting) Notify($"Opened {Items(count)} saved earlier.", action: new("Refresh", () => Guard(() => Scan(batch), true)));
                 return;
             }
             foreach (var metadataSource in scannedIds)
@@ -360,11 +344,15 @@ public sealed partial class MainWindow : Window
             Status.Text=$"Import complete · {count:N0} items";
             if (automatic) return;
             var warnings=(await catalog.IndexingWarningsAsync()).Count(w=>scannedIds.Contains(w.SourceId));
-            Notify(warnings>0 ? $"Indexed {count:N0} media files; {warnings} inaccessible folder(s) skipped. Older catalog entries were retained. See Activity, fix access, then refresh." : $"Scan complete: {count:N0} media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.");
+var found = (await catalog.SourceCountsAsync()).Values.Sum() - before;
+            var result = found > 0 ? $"{Items(found)} added." : found < 0 ? $"{Items(-found)} no longer there." : "Nothing new.";
+            if (warnings > 0) Notify($"Refreshed. {result} {warnings:N0} {(warnings == 1 ? "folder" : "folders")} could not be opened.", action: ShowActivityAction);
+            else Notify($"Refreshed. {result}");
         }
         catch(OperationCanceledException)
         {
-            Notify(published ? "Date reading paused. Your library is ready to browse. Use Refresh metadata in Settings, Library, to continue changed files." : "Indexing paused. Completed folders are saved on this PC. Choose Activity → Resume paused indexing to continue; your published gallery is intact.");
+            if (published) Notify("Paused while reading dates. A refresh continues from here.");
+            else Notify("Scan paused. Finished folders are saved.", action: new("Resume", () => Guard(ResumePausedIndexing, true)));
             throw;
         }
         catch(Exception)
@@ -379,7 +367,7 @@ public sealed partial class MainWindow : Window
             await LoadSources(); if(!published && ready) await Refresh();
         }
     }
-    private void CancelScan(object sender, RoutedEventArgs e) { scanCancellation?.Cancel(); preparationCancellation?.Cancel(); Notify("Pause requested. Finishing the current operation safely; saved progress will be retained."); }
+    private void CancelScan(object sender, RoutedEventArgs e) { scanCancellation?.Cancel(); preparationCancellation?.Cancel(); Status.Text = "Pausing…"; Note("Pause requested."); }
     private void UpdateSelectionChrome(MediaCard[] selected)
     {
         var shouldShow = selected.Length > 0;
@@ -403,6 +391,7 @@ public sealed partial class MainWindow : Window
 
         ToolTipService.SetToolTip(SelectionCount, $"{selected.Sum(c => (double)c.Item.Media.Length) / 1024 / 1024:N1} MB · {selected.Count(c => !c.Item.Media.IsAvailable):N0} offline{spanInfo}. Reconnect offline sources to copy originals.");
         RefreshSelectionDetails();
+        PlaceMessages();
         var favorite = selected.Length > 0 && selected.All(c => c.Item.Favorite);
         FavoriteIcon.Glyph = favorite ? "\uE735" : "\uE734";
         FavoriteLabel.Text = favorite ? "Unfavorite" : "Favorite";
@@ -438,19 +427,46 @@ public sealed partial class MainWindow : Window
     {
         var selected = GetSelectedCards();
         if (selected.Length == 0) return;
-        await catalog.BulkTagAsync(selected.Select(c => c.Item.Media), add, remove);
-        foreach (var card in selected) card.UpdateItem(card.Item with { Tags = TagText.Edit(card.Item.Tags, add, remove) });
+        var earlier = selected.Select(c => (c.Item.Media, Tags: TagText.Split(c.Item.Tags).ToHashSet(StringComparer.OrdinalIgnoreCase))).ToArray();
+        await catalog.BulkTagAsync(earlier.Select(e => e.Media), add, remove);
+        ShowTagChange(earlier.Select(e => e.Media), add, remove);
+        await RefreshTagChoices();
+        NotifyUndo($"Tags changed on {Items(selected.Length)}.", async () =>
+        {
+            // Take back only what this change did: a photo that already had the tag keeps it.
+            foreach (var tag in add) await Revert(earlier.Where(e => !e.Tags.Contains(tag)).Select(e => e.Media).ToArray(), [], [tag]);
+            foreach (var tag in remove) await Revert(earlier.Where(e => e.Tags.Contains(tag)).Select(e => e.Media).ToArray(), [tag], []);
+            await RefreshTagChoices();
+        }, visible: selected.Length > 1);
+
+        async Task Revert(CachedMedia[] media, string[] give, string[] take)
+        {
+            if (media.Length == 0) return;
+            await catalog.BulkTagAsync(media, give, take);
+            ShowTagChange(media, give, take);
+        }
+    }
+
+    private void ShowTagChange(IEnumerable<CachedMedia> media, string[] add, string[] remove)
+    {
+        foreach (var card in CardsFor(media)) card.UpdateItem(card.Item with { Tags = TagText.Edit(card.Item.Tags, add, remove) });
         InvalidateMapCache(resetBackfillCheck: false);
         RefreshSelectionDetails();
-        Details.KnownTags = (await catalog.GetTagsWithCountsAsync()).Select(t => t.Tag).ToArray();
-        if (selected.Length > 1) Notify($"Tags updated on {selected.Length:N0} items.");
+    }
+
+    private async Task RefreshTagChoices() => Details.KnownTags = (await catalog.GetTagsWithCountsAsync()).Select(t => t.Tag).ToArray();
+
+    private MediaCard[] CardsFor(IEnumerable<CachedMedia> media)
+    {
+        var wanted = media.Select(m => (m.SourceId, m.RelativePath)).ToHashSet();
+        return cards.Where(c => wanted.Contains((c.Item.Media.SourceId, c.Item.Media.RelativePath))).ToArray();
     }
     private string Resolve(CachedMedia media)
     {
-        var root = resolver.ResolveRoot(media.SourceId) ?? throw new IOException("This drive is offline. Reconnect it to use the original file.");
+        var root = resolver.ResolveRoot(media.SourceId) ?? throw new IOException("This drive is not connected. Reconnect it to use the original file.");
         var path = SourcePaths.Combine(root, media.RelativePath);
-        if (!File.Exists(path)) throw new FileNotFoundException("This file has moved or been deleted. Rescan the source.");
-        if (!MediaCache.VersionMatches(path, media)) throw new IOException("This file changed. Rescan the source before using the original.");
+        if (!File.Exists(path)) throw new FileNotFoundException("This file was moved or deleted outside Luma. Refresh its folder to update the library.");
+        if (!MediaCache.VersionMatches(path, media)) throw new IOException("This file was changed outside Luma. Refresh its folder, then try again.");
         return path;
     }
     private Task Open()
@@ -479,7 +495,7 @@ public sealed partial class MainWindow : Window
             catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == unchecked((int)0x800401D0))
             {
                 if (attempt == 3)
-                    throw new InvalidOperationException("Windows clipboard is currently unavailable or locked by another application (or the Windows lock screen). Unlock Windows or use Copy to folder / Move to folder instead.");
+                    throw new InvalidOperationException("Another app is using the clipboard. Try again, or use Copy to folder.");
                 await Task.Delay(60 * (attempt + 1));
             }
         }
@@ -492,13 +508,13 @@ public sealed partial class MainWindow : Window
         var paths=await Task.Run(()=>selected.Select(Resolve).ToArray());
         var data=new DataPackage(); data.SetText(string.Join(Environment.NewLine,paths));
         await SetClipboardWithRetryAsync(data);
-        Notify($"Copied {paths.Length:N0} file paths.");
+        Notify(paths.Length == 1 ? "Path copied." : $"{paths.Length:N0} paths copied.");
     });
     // Clipboard preparation is read-only and may run while background indexing owns
     // the mutation guard. Serialize clipboard requests without blocking browsing.
     private async Task ClipboardAction(Func<Task> action)
     {
-        if(clipboardBusy) { Notify("Preparing your previous clipboard selection. Please wait."); return; }
+        if(clipboardBusy) { Notify("Still preparing the files you copied before."); return; }
         clipboardBusy=true;
         try { await Guard(action); }
         finally { clipboardBusy=false; }
@@ -518,14 +534,14 @@ public sealed partial class MainWindow : Window
         if(cut) foreach(var card in selected) pendingCutIds.Add(card.Item.Id);
         foreach(var card in cards) card.IsCut=pendingCutIds.Contains(card.Item.Id);
         if(!scanning && !preparing)Status.Text=$"{files.Count:N0} files ready to {(cut ? "move" : "copy")}";
-        Notify($"{files.Count} file(s) ready to {(cut ? "move" : "copy")}. Paste into a destination folder.");
+        Notify(cut ? $"{Files(files.Count)} ready to move. Paste them in a folder." : $"{Files(files.Count)} copied. Paste them in a folder.");
     }
     private async void CopySelected(object sender, RoutedEventArgs e) => await ClipboardAction(() => Copy(false));
     private async void CutSelected(object sender, RoutedEventArgs e) => await ClipboardAction(() => Copy(true));
     private async Task Paste()
     {
         var data = Clipboard.GetContent();
-        if (!data.Contains(StandardDataFormats.StorageItems)) { Notify("Copy or cut files first."); return; }
+        if (!data.Contains(StandardDataFormats.StorageItems)) { Notify("Nothing to paste. Copy or cut files first."); return; }
         var destination = await PickFolder(); if (destination is null) return;
         await TransferData(data, destination, data.RequestedOperation.HasFlag(DataPackageOperation.Move), true);
     }
@@ -539,7 +555,6 @@ public sealed partial class MainWindow : Window
         var deleted = resolved.Where(x => !File.Exists(x.FullPath)).Select(x => x.Card.Item.Media).ToArray();
         if (!ran && deleted.Length == 0)
         {
-            Notify("Delete cancelled. Originals stay untouched.");
             return;
         }
         if (deleted.Length > 0)
@@ -548,7 +563,7 @@ public sealed partial class MainWindow : Window
             InvalidateMapCache(resetBackfillCheck: false);
             await LoadAlbums();
             await Refresh();
-            Notify($"Moved {deleted.Length:N0} file(s) to the Recycle Bin.");
+            Notify($"{Files(deleted.Length)} moved to the Recycle Bin.", action: new("Show", () => { ShellFiles.OpenRecycleBin(); return Task.CompletedTask; }));
         }
     }
     private async void DeleteSelected(object sender, RoutedEventArgs e) => await Guard(Delete, true);
@@ -592,7 +607,7 @@ public sealed partial class MainWindow : Window
         }
         var renamed = media with { RelativePath = Path.Combine(Path.GetDirectoryName(media.RelativePath) ?? "", name) };
         try { await catalog.RelocateAsync(media, renamed); }
-        catch { Notify("File renamed, but catalog update failed. Keep the old catalog; restore the filename in Explorer before retrying.", true); throw; }
+        catch { Notify("The file was renamed, but the library was not updated. Refresh its folder to fix this.", true); throw; }
         InvalidateMapCache(resetBackfillCheck: false);
         await LoadAlbums(); await Refresh();
     }
@@ -648,8 +663,8 @@ public sealed partial class MainWindow : Window
         }
         InvalidateMapCache(resetBackfillCheck: false);
         await LoadAlbums(); await Refresh();
-        var summary = $"Batch rename finished: {renamedCount:N0} renamed, {skippedCount:N0} skipped.";
-        if (catalogErrorCount > 0) summary += $" {catalogErrorCount:N0} renamed file(s) need a Refresh to update the catalog.";
+        var summary = $"{Files(renamedCount)} renamed." + (skippedCount > 0 ? $" {skippedCount:N0} skipped because the name was taken or not allowed." : "");
+        if (catalogErrorCount > 0) summary += " Refresh the folder to finish updating the library.";
         Notify(summary, catalogErrorCount > 0);
     }
 
@@ -657,11 +672,29 @@ public sealed partial class MainWindow : Window
     private async void ToggleFavorite(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
         var selected = GetSelectedCards(); if (selected.Length == 0) return;
-        var favorite = !selected.All(c => c.Item.Favorite);
-        foreach (var card in selected) await catalog.AnnotateAsync(card.Item.Media, favorite, card.Item.Tags);
-        InvalidateMapCache(resetBackfillCheck: false);
-        await Refresh(); Notify($"{selected.Length:N0} item(s) {(favorite ? "added to" : "removed from")} Favorites.");
+        await SetFavorite(selected, !selected.All(c => c.Item.Favorite));
     }, true);
+
+    /// <summary>Marks photos without reloading the gallery, unless the mark decides which photos are shown.</summary>
+    private async Task SetFavorite(MediaCard[] chosen, bool favorite)
+    {
+        var changed = chosen.Where(c => c.Item.Favorite != favorite).Select(c => c.Item.Media).ToArray();
+        if (changed.Length == 0) return;
+        await Apply(favorite);
+        var text = changed.Length == 1 ? Path.GetFileName(changed[0].RelativePath) : Items(changed.Length);
+        NotifyUndo($"{text} {(favorite ? "added to" : "removed from")} Favorites.", () => Apply(!favorite), visible: changed.Length > 1 || FavoriteDecidesView);
+
+        async Task Apply(bool value)
+        {
+            await catalog.SetFavoritesAsync(changed, value);
+            foreach (var card in CardsFor(changed)) card.UpdateItem(card.Item with { Favorite = value });
+            InvalidateMapCache(resetBackfillCheck: false);
+            UpdateSelectionChrome(GetSelectedCards());
+            if (FavoriteDecidesView) await RefreshInPlace();
+        }
+    }
+
+    private bool FavoriteDecidesView => activeQuery is { } q && (q.FavoritesOnly || q.FavoritesFirst);
     private async Task<bool> Confirm(string title, string message, string action)
     {
         var dialog = new ContentDialog { RequestedTheme=Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = title, Content = message, PrimaryButtonText = action, CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
@@ -716,7 +749,7 @@ public sealed partial class MainWindow : Window
     private async void PasteShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await Guard(Paste, true); }
     private async void DeleteShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await Guard(Delete, true); }
     private async void RenameShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await Guard(Rename, true); }
-    private void SelectShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) { SelectLoaded(sender, new RoutedEventArgs()); Notify($"Selected {cards.Count:N0} loaded items. Use Select all matching results in the context menu for the entire result set."); } }
+    private void SelectShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) { SelectLoaded(sender, new RoutedEventArgs()); if (total > cards.Count) Notify($"{Items(cards.Count)} loaded so far are selected.", action: new($"Select all {total:N0}", () => { SelectAllMatching(sender, new RoutedEventArgs()); return Task.CompletedTask; })); } }
     private void SearchShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
         if (HandleShortcut(e)) { SearchBox.Focus(FocusState.Programmatic); SearchBox.SelectAll(); }
@@ -832,7 +865,7 @@ public sealed partial class MainWindow : Window
         var data = new DataPackage();
         data.SetText(json);
         await SetClipboardWithRetryAsync(data);
-        Notify("Diagnostic details copied to clipboard (all paths redacted).");
+        Notify("Details copied, without folder names.");
     }
 
     private async Task BackupCatalogAction()
@@ -844,7 +877,7 @@ public sealed partial class MainWindow : Window
             "Backing up catalog",
             "Saving a clean SQLite snapshot without touching original photos or videos…",
             (_, ct) => Task.Run(() => catalog.CreateBackupAsync(backupFile, ct), ct));
-        Notify($"Catalog backup saved to backups\\{Path.GetFileName(backupFile)}.");
+        Notify("Library backup saved.", action: new("Show", () => { ShellFiles.RevealInExplorer(backupFile); return Task.CompletedTask; }));
     }
 
     private async Task RestoreCatalogAction()
@@ -876,11 +909,11 @@ public sealed partial class MainWindow : Window
         if (restored)
         {
             InvalidateMapCache(resetBackfillCheck: true);
-            Notify($"Catalog successfully restored from {file.Name}.");
+            Notify($"Library restored from {file.Name}.");
         }
         else
         {
-            Notify("The selected backup file is invalid or corrupt.", true);
+            Notify("That file is not a usable Luma backup. Your library was not changed.", true);
         }
     }
 
@@ -888,7 +921,7 @@ public sealed partial class MainWindow : Window
     {
         if (scanning || preparing)
         {
-            Notify("Pause scanning or preview work in Activity before resetting the catalog.", true);
+            Notify("Luma is still working. Pause it before resetting the library.", action: ShowActivityAction);
             return;
         }
         if (!await Confirm(
@@ -910,7 +943,7 @@ public sealed partial class MainWindow : Window
                 await LoadSmartCollections();
                 await Refresh();
             });
-        Notify("Catalog reset cleanly. Originals were not touched.");
+        Note("Library reset. Files untouched.");
     }
 
     private async Task ShowKeyboardShortcutsDialog()
@@ -924,6 +957,7 @@ public sealed partial class MainWindow : Window
             "  Ctrl+F: Focus Search (supports tag:\"Multi Word\", location:\"New York\", year:2025)\n" +
             "  Ctrl+A / Esc: Select loaded items / Clear selection or close Map\n" +
             "  Ctrl+C / X / V: Copy, Cut, Paste originals\n" +
+            "  Ctrl+Z: Undo the last favorite, tag, album, exclusion or move\n" +
             "  F2 / Del: Rename or Batch Rename / Move to Recycle Bin\n" +
             "  Ctrl+B / F5 / F1: Sidebar / Refresh / Shortcuts\n\n" +
             "Capture date precedence & offline mode:\n" +
@@ -977,6 +1011,6 @@ public sealed partial class MainWindow : Window
 
         var url = $"https://github.com/smile-plzz/Luma-windows-software/issues/new?template=bug_report.md&body={Uri.EscapeDataString(body)}";
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception ex) { Notify("Could not open browser: " + ex.Message, true); }
+        catch (Exception ex) { Notify("Your browser could not be opened. " + ex.Message, true); }
     }
 }

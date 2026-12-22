@@ -216,7 +216,7 @@ public sealed partial class MainWindow
             nextUpdateUtc = DateTime.UtcNow.AddSeconds(rest);
             var added = (await catalog.SourceCountsAsync()).Values.Sum() - before;
             Status.Text = IdleStatus;
-            if (added > 0) Notify($"{added:N0} new {(added == 1 ? "item" : "items")} added.");
+            if (added > 0) Notify($"{Items(added)} added.");
         }, true);
         if (changedSources.Count > 0) updateTimer.Start();
     }

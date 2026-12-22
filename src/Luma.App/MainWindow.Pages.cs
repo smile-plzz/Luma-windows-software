@@ -206,7 +206,6 @@ public sealed partial class MainWindow
             if (name is null) return;
             await catalog.LabelSourceAsync(source.Id, name);
             await LoadSources();
-            Notify("Source label updated.");
         })));
         buttons.Children.Add(ActionButton("Remove from Luma", async () => await PageAction(() => RemoveManagedSource(source.Id))));
 
@@ -262,10 +261,10 @@ public sealed partial class MainWindow
                 },
                 cancellable: true);
         }
-        catch (OperationCanceledException) { Notify("Move reconciliation cancelled."); return; }
+        catch (OperationCanceledException) { Notify("Stopped looking for moved files."); return; }
         Notify(report?.Count > 0
-            ? $"Reconciled {report.Count} moved file(s). Favorites, tags and albums are kept."
-            : "No moved files detected in this source.");
+            ? $"{Files(report.Count)} found in a new place. Favorites, tags and albums are kept."
+            : "No moved files found.");
     }
 
     private async Task BuildStoragePage(StackPanel body)
@@ -353,7 +352,7 @@ public sealed partial class MainWindow
                 await Task.Run(() => catalog.SetExclusionAsync(rule, false));
                 InvalidateMapCache(resetBackfillCheck: true);
                 await LoadAlbums(); await Refresh();
-                Notify("Exclusion restored. Saved media is visible unless another rule excludes it. Refresh to discover previously skipped files.");
+                Notify("Visible again. A refresh also finds files that were skipped.", action: new("Refresh", () => Guard(() => RefreshSources(rule.Kind == "type" ? null : rule.SourceId), true)));
             }));
             AutomationProperties.SetName(restore, $"Restore {kind}: {value}");
             body.Children.Add(SettingRow(glyph, value, kind, restore));
@@ -367,7 +366,7 @@ public sealed partial class MainWindow
         {
             var extension = type.Text.Trim().ToLowerInvariant();
             if (!extension.StartsWith('.')) extension = "." + extension;
-            if (extension.Length < 2 || !extension[1..].All(char.IsAsciiLetterOrDigit)) { Notify("Enter an extension such as .jpg or .mp4.", true); return; }
+            if (extension.Length < 2 || !extension[1..].All(char.IsAsciiLetterOrDigit)) { Notify("Enter a file type such as .jpg or .mp4.", true); return; }
             await ConfirmExclusion(new("type", "", extension));
         })))));
         if (sources.Count == 0) return;
@@ -379,7 +378,7 @@ public sealed partial class MainWindow
             var source = sources.OrderByDescending(s => s.RootPath.Length).FirstOrDefault(s =>
                 folder.Equals(Path.TrimEndingDirectorySeparator(s.RootPath), StringComparison.OrdinalIgnoreCase)
                 || folder.StartsWith(Path.TrimEndingDirectorySeparator(s.RootPath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
-            if (source is null) { Notify("Choose a folder within a registered source.", true); return; }
+            if (source is null) { Notify("Choose a folder inside one you added to Luma.", true); return; }
             var relative = Path.GetRelativePath(source.RootPath, folder);
             await ConfirmExclusion(new(relative == "." ? "source" : "folder", source.Id, relative == "." ? "" : relative));
         }));
@@ -416,7 +415,6 @@ public sealed partial class MainWindow
                 if (string.IsNullOrWhiteSpace(name) || name == tag.Tag) return;
                 await catalog.RenameTagAsync(tag.Tag, name);
                 await Refresh();
-                Notify($"Tag '{tag.Tag}' renamed to '{name}'.");
             }));
             AutomationProperties.SetName(rename, "Rename tag " + tag.Tag);
             var delete = ActionButton("Delete", async () => await PageAction(async () =>
@@ -424,7 +422,6 @@ public sealed partial class MainWindow
                 if (!await Confirm("Delete tag?", $"Remove tag '{tag.Tag}' from {tag.Count} items?", "Delete")) return;
                 await catalog.DeleteTagAsync(tag.Tag);
                 await Refresh();
-                Notify($"Tag '{tag.Tag}' removed.");
             }));
             AutomationProperties.SetName(delete, "Delete tag " + tag.Tag);
             body.Children.Add(SettingRow("\uE8EC", tag.Tag, $"{tag.Count:N0} {(tag.Count == 1 ? "item" : "items")}", Pair(rename, delete)));
@@ -444,8 +441,8 @@ public sealed partial class MainWindow
                 async (_, ct) => duplicates = await Task.Run(() => catalog.FindDuplicatesAsync(source, ct), ct),
                 cancellable: true);
         }
-        catch (OperationCanceledException) { Notify("Duplicate scan cancelled. No files were changed."); return; }
-        if (duplicates.Count == 0) { Notify("No duplicate files found in the current scope."); return; }
+        catch (OperationCanceledException) { Notify("Stopped looking for duplicates."); return; }
+        if (duplicates.Count == 0) { Notify("No duplicates found."); return; }
         await OpenPage(PageDuplicates);
     }
 

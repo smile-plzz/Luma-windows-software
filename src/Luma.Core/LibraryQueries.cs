@@ -933,6 +933,23 @@ public sealed partial class MediaCache
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>Changes only the favorite mark. Tags stay as they are.</summary>
+    public async Task SetFavoritesAsync(IEnumerable<CachedMedia> media, bool favorite, CancellationToken ct = default)
+    {
+        await using var db = CreateConnection(); await db.OpenAsync(ct);
+        await using var tx = (SqliteTransaction)await db.BeginTransactionAsync(ct);
+        await using var cmd = db.CreateCommand(); cmd.Transaction = tx;
+        cmd.CommandText = "INSERT INTO annotations VALUES($id,$path,$favorite,'') ON CONFLICT(source_id,relative_path) DO UPDATE SET favorite=$favorite";
+        var id = cmd.Parameters.Add("$id", SqliteType.Text); var path = cmd.Parameters.Add("$path", SqliteType.Text);
+        cmd.Parameters.AddWithValue("$favorite", favorite ? 1 : 0);
+        foreach (var item in media)
+        {
+            id.Value = item.SourceId; path.Value = item.RelativePath;
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
     public async Task RemoveSourceAsync(string id, CancellationToken ct = default)
     {
         using var lease = IndexingLease();

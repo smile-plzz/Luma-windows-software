@@ -87,7 +87,6 @@ public sealed partial class MainWindow
             ApplyCollapsibleState();
             settings.Save();
         }
-        Notify($"Saved Smart Collection '{name}'.");
     }, true);
 
     private async void DeleteSmartCollection(object sender, RoutedEventArgs e) => await Guard(async () =>
@@ -138,19 +137,46 @@ public sealed partial class MainWindow
     {
         var items = GetSelectedCards().Select(c => c.Item.Media).ToArray(); if (items.Length == 0) return;
         var albums = await catalog.AlbumsAsync();
-        if (albums.Count == 0) { Notify("Create an album in the sidebar first."); return; }
-        var picker = new ComboBox { ItemsSource = albums, SelectedIndex = 0, MinWidth = 280 };
-        var dialog = new ContentDialog { RequestedTheme = Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = $"Add {items.Length} items to album", Content = picker, PrimaryButtonText = "Add", CloseButtonText = "Cancel" };
+        const string create = "New album…";
+        var picker = new ComboBox { Header = "Album", ItemsSource = albums.Select(a => a.Name).Append(create).ToArray(), SelectedIndex = 0, MinWidth = 280, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var name = new TextBox { Header = "Name", MaxLength = 100, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(name, "NewAlbumName");
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(picker); panel.Children.Add(name);
+        var dialog = new ContentDialog { RequestedTheme = Root.ActualTheme, XamlRoot = Root.XamlRoot, Title = $"Add {Items(items.Length)} to an album", Content = panel, PrimaryButtonText = "Add", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary };
+        void Update()
+        {
+            var isNew = picker.SelectedIndex == albums.Count;
+            name.Visibility = isNew ? Visibility.Visible : Visibility.Collapsed;
+            dialog.IsPrimaryButtonEnabled = !isNew || name.Text.Trim().Length > 0;
+        }
+        picker.SelectionChanged += (_, _) => Update(); name.TextChanged += (_, _) => Update(); Update();
         if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary) return;
-        await catalog.SetAlbumItemsAsync(((Album)picker.SelectedItem).Id, items, true); await LoadAlbums(); Notify("Added to album. Originals stayed in place.");
+        var album = picker.SelectedIndex < albums.Count ? albums[picker.SelectedIndex] : null;
+        await AddToAlbum(album?.Id ?? await catalog.SaveAlbumAsync(name.Text), album?.Name ?? name.Text.Trim(), items);
     }, true);
+
+    private async Task AddToAlbum(string id, string name, CachedMedia[] items)
+    {
+        var added = await catalog.SetAlbumItemsAsync(id, items, true);
+        await AlbumChangedElsewhere(id);
+        if (added.Count == 0) { Notify($"Already in {name}."); return; }
+        NotifyUndo($"{Items(added.Count)} added to {name}.", async () => { await catalog.SetAlbumItemsAsync(id, added, false); await AlbumChangedElsewhere(id); });
+    }
 
     private async void RemoveFromAlbum(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
-        if (SelectedAlbum is not string id) return;
-        await catalog.SetAlbumItemsAsync(id, GetSelectedCards().Select(c => c.Item.Media).ToArray(), false);
-        await LoadAlbums(); await Refresh();
+        if (AlbumsBox.SelectedItem is not Album album) return;
+        var removed = await catalog.SetAlbumItemsAsync(album.Id, GetSelectedCards().Select(c => c.Item.Media).ToArray(), false);
+        await AlbumChangedElsewhere(album.Id);
+        if (removed.Count > 0) NotifyUndo($"{Items(removed.Count)} removed from {album.Name}.", async () => { await catalog.SetAlbumItemsAsync(album.Id, removed, true); await AlbumChangedElsewhere(album.Id); });
     }, true);
+
+    private async Task AlbumChangedElsewhere(string id)
+    {
+        await LoadAlbums();
+        if (SelectedAlbum == id) await RefreshInPlace();
+    }
 
     private async Task RefreshMetadataFor(string? source)
     {
@@ -162,7 +188,7 @@ public sealed partial class MainWindow
             var count = await Task.Run(() => catalog.EnrichAsync(new WindowsMetadataReader(), source, scanCancellation.Token, details: details));
             if (count > 0) InvalidateMapCache(resetBackfillCheck: true);
             Status.Text = $"Date reading complete · {count:N0} updates saved";
-            Notify($"Metadata refreshed for {count:N0} changed files. Unsupported dates use modification time.");
+            Notify(count > 0 ? $"Dates and details read for {Files(count)}." : "Dates and details are up to date.");
         }
         finally { scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); ShowElapsed(); Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed; if (ready) await Refresh(); }
     }
@@ -210,9 +236,7 @@ public sealed partial class MainWindow
             {
                 if (sender is not FrameworkElement { DataContext: Album album } || !e.DataView.Contains("Luma.FileSelection.v1")) return;
                 var media = JsonSerializer.Deserialize<CachedMedia[]>((string)await e.DataView.GetDataAsync("Luma.FileSelection.v1")) ?? [];
-                await catalog.SetAlbumItemsAsync(album.Id, media, true); await LoadAlbums();
-                if (SelectedAlbum == album.Id) await Refresh();
-                Notify($"Added {media.Length:N0} {(media.Length == 1 ? "item" : "items")} to {album.Name}.");
+                await AddToAlbum(album.Id, album.Name, media);
             }, true);
         }
         finally { deferral.Complete(); }
@@ -414,26 +438,31 @@ public sealed partial class MainWindow
                     }
                 },
                 cancellable: true);
-            var logPath = Path.Combine(AppSettings.LocalRoot, "last-transfer.json");
             var errors = reports.Where(r => r.Error is not null).ToArray();
-            Notify($"{reports.Count(r => move ? r.Moved : r.Copied):N0} / {paths.Length:N0} completed. " + (errors.Length > 0 ? errors[0].Error + " Details: " + logPath : "Original organization is retained for in-app moves."), errors.Length > 0);
+            var done = reports.Count(r => move ? r.Moved : r.Copied);
+            var place = Path.GetFileName(Path.TrimEndingDirectorySeparator(destination)) is { Length: > 0 } folder ? folder : destination;
+            var what = $"{(move ? "Moved" : "Copied")} {(done == paths.Length ? Files(done) : $"{done:N0} of {Files(paths.Length)}")} to {place}.";
+            if (move && done > 0) undo = () => UndoMoves(reports.ToArray());
+            if (errors.Length > 0) Notify($"{what} {errors[0].Error}", true, new("Show", () => { ReviewLastTransfer(this, new RoutedEventArgs()); return Task.CompletedTask; }));
+            else if (move && done > 0) NotifyUndo(what, () => UndoMoves(reports.ToArray()));
+            else Notify(what, action: new("Show", () => { ShellFiles.OpenFolder(destination); return Task.CompletedTask; }));
             return reports.Count == paths.Length && errors.Length == 0;
         }
         finally
         {
             try { await File.WriteAllTextAsync(Path.Combine(AppSettings.LocalRoot, "last-transfer.json"), JsonSerializer.Serialize(reports, new JsonSerializerOptions { WriteIndented = true })); }
-            catch (IOException) { Notify("The transfer report could not be saved. Check available disk space.", true); }
+            catch (IOException) { Notify("The list of moved files could not be saved. Check that there is free disk space.", true); }
         }
     }
 
     private async void ReviewLastTransfer(object sender, RoutedEventArgs e) => await Guard(async () =>
     {
         var log = Path.Combine(AppSettings.LocalRoot, "last-transfer.json");
-        if (!File.Exists(log)) { Notify("No recent transfer report found."); return; }
+        if (!File.Exists(log)) { Notify("No files have been copied or moved yet."); return; }
         var reports = JsonSerializer.Deserialize<TransferResult[]>(await File.ReadAllTextAsync(log)) ?? [];
-        if (reports.Length == 0) { Notify("Last transfer report is empty."); return; }
+        if (reports.Length == 0) { Notify("No files have been copied or moved yet."); return; }
 
-        var movedItems = reports.Where(r => r.Moved && r.Error is null && File.Exists(r.Destination) && !File.Exists(r.Source)).ToArray();
+        var movedItems = Returnable(reports);
         var copiedCount = reports.Count(r => r.Copied && !r.Moved && r.Error is null);
         var errorCount = reports.Count(r => r.Error is not null);
 
@@ -454,8 +483,17 @@ public sealed partial class MainWindow
             IsPrimaryButtonEnabled = movedItems.Length > 0,
             CloseButtonText = "Close"
         };
-        if (await ShowDialogAsync(dialog) != ContentDialogResult.Primary || movedItems.Length == 0) return;
+        if (await ShowDialogAsync(dialog) == ContentDialogResult.Primary) await UndoMoves(reports);
+    }, true);
 
+    private static TransferResult[] Returnable(IEnumerable<TransferResult> reports) =>
+        reports.Where(r => r.Moved && r.Error is null && File.Exists(r.Destination) && !File.Exists(r.Source)).ToArray();
+
+    private async Task UndoMoves(TransferResult[] reports)
+    {
+        var log = Path.Combine(AppSettings.LocalRoot, "last-transfer.json");
+        var movedItems = Returnable(reports);
+        if (movedItems.Length == 0) { Notify("These files can no longer be moved back. Check that both drives are connected."); return; }
         int undone = 0, skippedOffline = 0, relocationErrors = 0;
         var roots = await catalog.SourcesAsync();
         (string SourceId, string RelativePath)? MatchRegisteredRoot(string fullPath)
@@ -533,9 +571,9 @@ public sealed partial class MainWindow
                 await LoadSources(); await LoadAlbums(); await Refresh();
             },
             cancellable: true);
-        var undoNote = $"Reversed {undone:N0} of {movedItems.Length:N0} moved file(s) with saved tags and albums preserved.";
-        if (skippedOffline > 0) undoNote += $" {skippedOffline:N0} skipped because destination drive is disconnected.";
-        if (relocationErrors > 0) undoNote += $" {relocationErrors:N0} catalog link(s) could not be updated; refresh those sources.";
+        var undoNote = undone == movedItems.Length ? $"{Files(undone)} moved back." : $"{undone:N0} of {Files(movedItems.Length)} moved back.";
+        if (skippedOffline > 0) undoNote += " Reconnect the other drive to move the rest.";
+        if (relocationErrors > 0) undoNote += " Refresh the folder to finish updating the library.";
         Notify(undoNote, skippedOffline > 0 || relocationErrors > 0);
-    }, true);
+    }
 }

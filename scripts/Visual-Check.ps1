@@ -104,7 +104,7 @@ if ($unnamed.Count) { throw "Controls without an accessible name: $($unnamed -jo
 Write-SmokeStep 'Capturing screens'
 Get-ChildItem C:\Windows\Web -Recurse -Include *.jpg | Where-Object Length -gt 60kb | Select-Object -First 30 | ForEach-Object { $n = 0 } { Copy-Item $_ (Join-Path $fixtureRoot ("photo{0:00}.jpg" -f $n)); $n++ }
 Open-ByKeyboard 'refresh all' ''
-Wait-Control "Scan complete: $(262 + $n) media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view." | Out-Null
+Wait-Control "Refreshed. $n items added." | Out-Null
 Open-ByKeyboard 'natural proportions' ''
 Set-SortOrder 'Date modified'
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Stop | Out-Null } catch { "Display stays as is: $_" | Set-Content (Join-Path $checks 'display.txt') }
