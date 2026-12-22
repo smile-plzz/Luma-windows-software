@@ -493,7 +493,7 @@ try {
     # The date scrubber jumps to the oldest month without filtering the library.
     $scrubber=(Wait-Control 'Date scrubber').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
     $scrubber.SetValue($scrubber.Current.Maximum)
-    Wait-Control 'fixture259.bmp' | Out-Null
+    Wait-Control 'fixture003.bmp' | Out-Null
     Wait-Control '261 items' | Out-Null
     Reset-View
     Wait-Control 'visible-raw.dng' | Out-Null
