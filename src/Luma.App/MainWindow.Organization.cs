@@ -165,12 +165,21 @@ public sealed partial class MainWindow
         finally { scanning = false; EndImportFeedback(); workClock.Stop(); workTimer.Stop(); WorkElapsed.Text = ""; Busy.IsActive = false; CancelButton.Visibility = Visibility.Collapsed; if (ready) await Refresh(); }
     }
 
-    private void StartDrag(object sender, DragItemsStartingEventArgs e)
+    private void StartDrag(object sender, DragItemsStartingEventArgs e) =>
+        FillDragData(e.Data, e.Items.Cast<MediaCard>().Select(c => c.Item.Media).ToArray());
+
+    private void AdaptiveCardDragStarting(UIElement sender, DragStartingEventArgs e)
     {
-        var media = e.Items.Cast<MediaCard>().Select(c => c.Item.Media).ToArray();
-        e.Data.SetData("Luma.FileSelection.v1", JsonSerializer.Serialize(media));
-        e.Data.RequestedOperation = DataPackageOperation.Copy | DataPackageOperation.Move;
-        e.Data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
+        if (sender is not FrameworkElement { DataContext: MediaCard card }) { e.Cancel = true; return; }
+        if (!adaptiveSelectedCards.Contains(card)) SelectSingleCard(card);
+        FillDragData(e.Data, GetSelectedCards().Select(c => c.Item.Media).ToArray());
+    }
+
+    private void FillDragData(DataPackage data, CachedMedia[] media)
+    {
+        data.SetData("Luma.FileSelection.v1", JsonSerializer.Serialize(media));
+        data.RequestedOperation = DataPackageOperation.Copy | DataPackageOperation.Move;
+        data.SetDataProvider(StandardDataFormats.StorageItems, async request =>
         {
             var deferral = request.GetDeferral();
             try

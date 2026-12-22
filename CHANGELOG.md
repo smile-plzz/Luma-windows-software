@@ -5,6 +5,13 @@ The format is based on Keep a Changelog. Plain language, no em-dashes.
 
 ## [Unreleased]
 
+### Changed (v0.8 redesign)
+- One set of design tokens in `App.xaml`: four text sizes, three corner radii, 4px spacing steps, and neutral greys with your Windows accent color.
+- The Windows title bar now follows the Luma theme, including dark mode. High contrast keeps your system colors.
+- Gallery tiles stretch to fill the window width, with tighter gaps and no borders.
+- New installs start with natural photo proportions. Existing installs keep their current layout.
+- Drag and drop now also works from the natural proportions and Moments layouts.
+
 ### Planned for v1.0.0
 - Stability: XAML refresh crash investigation, global exception handler and local crash reports, SQLite catalog quick check and repair path, low disk handling, settings resilience.
 - Performance: Benchmarks harness (1k-500k), startup profiling under 2.0s cold start, cursor query plans, memory soak test, HDD benchmark kit for physical testing.

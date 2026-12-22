@@ -4,26 +4,26 @@
   </ResourceDictionary.MergedDictionaries>
     <ResourceDictionary.ThemeDictionaries>
      <ResourceDictionary x:Key="Light">
-      <SolidColorBrush x:Key="LumaCanvas" Color="#F5FAF9F6"/>
-      <SolidColorBrush x:Key="LumaSidebar" Color="#CCF2F0EC"/>
-      <SolidColorBrush x:Key="LumaControl" Color="#EAE7E1"/>
-      <SolidColorBrush x:Key="LumaControlHover" Color="#E0DCD4"/>
-      <SolidColorBrush x:Key="LumaCardSurface" Color="#F4F2EE"/>
-      <SolidColorBrush x:Key="LumaCardBorder" Color="#18000000"/>
+      <SolidColorBrush x:Key="LumaCanvas" Color="#F5FAFAFA"/>
+      <SolidColorBrush x:Key="LumaSidebar" Color="#CCF3F3F3"/>
+      <SolidColorBrush x:Key="LumaControl" Color="#0F000000"/>
+      <SolidColorBrush x:Key="LumaControlHover" Color="#17000000"/>
+      <SolidColorBrush x:Key="LumaCardSurface" Color="#EFEFEF"/>
+      <SolidColorBrush x:Key="LumaCardBorder" Color="#14000000"/>
       <SolidColorBrush x:Key="LumaCardHoverBorder" Color="#4D000000"/>
-      <SolidColorBrush x:Key="LumaModalScrim" Color="#99F6F5F1"/>
-      <SolidColorBrush x:Key="LumaElevatedSurface" Color="#FCFAF6"/>
+      <SolidColorBrush x:Key="LumaModalScrim" Color="#99F5F5F5"/>
+      <SolidColorBrush x:Key="LumaElevatedSurface" Color="#FFFFFF"/>
      </ResourceDictionary>
      <ResourceDictionary x:Key="Default">
-      <SolidColorBrush x:Key="LumaCanvas" Color="#F5171719"/>
-      <SolidColorBrush x:Key="LumaSidebar" Color="#CC1E1E22"/>
-      <SolidColorBrush x:Key="LumaControl" Color="#2A2A30"/>
-      <SolidColorBrush x:Key="LumaControlHover" Color="#37373F"/>
-      <SolidColorBrush x:Key="LumaCardSurface" Color="#222227"/>
-      <SolidColorBrush x:Key="LumaCardBorder" Color="#22FFFFFF"/>
+      <SolidColorBrush x:Key="LumaCanvas" Color="#F5181818"/>
+      <SolidColorBrush x:Key="LumaSidebar" Color="#CC1F1F1F"/>
+      <SolidColorBrush x:Key="LumaControl" Color="#12FFFFFF"/>
+      <SolidColorBrush x:Key="LumaControlHover" Color="#1CFFFFFF"/>
+      <SolidColorBrush x:Key="LumaCardSurface" Color="#262626"/>
+      <SolidColorBrush x:Key="LumaCardBorder" Color="#1FFFFFFF"/>
       <SolidColorBrush x:Key="LumaCardHoverBorder" Color="#52FFFFFF"/>
-      <SolidColorBrush x:Key="LumaModalScrim" Color="#B30D0D10"/>
-      <SolidColorBrush x:Key="LumaElevatedSurface" Color="#25252A"/>
+      <SolidColorBrush x:Key="LumaModalScrim" Color="#B30D0D0D"/>
+      <SolidColorBrush x:Key="LumaElevatedSurface" Color="#292929"/>
      </ResourceDictionary>
      <ResourceDictionary x:Key="HighContrast">
       <SolidColorBrush x:Key="LumaCanvas" Color="{ThemeResource SystemColorWindowColor}"/>
@@ -37,5 +37,19 @@
       <SolidColorBrush x:Key="LumaElevatedSurface" Color="{ThemeResource SystemColorWindowColor}"/>
      </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
+    <!-- Type scale: every text size in the app is one of these four. -->
+    <x:Double x:Key="LumaTextCaption">12</x:Double>
+    <x:Double x:Key="LumaTextBody">14</x:Double>
+    <x:Double x:Key="LumaTextTitle">20</x:Double>
+    <x:Double x:Key="LumaTextDisplay">28</x:Double>
+    <!-- Corner radii: small = badges, medium = controls and tiles, large = panels. -->
+    <CornerRadius x:Key="LumaRadiusSmall">4</CornerRadius>
+    <CornerRadius x:Key="LumaRadiusMedium">8</CornerRadius>
+    <CornerRadius x:Key="LumaRadiusLarge">12</CornerRadius>
+    <!-- 4px spacing steps. -->
+    <x:Double x:Key="LumaSpace1">4</x:Double>
+    <x:Double x:Key="LumaSpace2">8</x:Double>
+    <x:Double x:Key="LumaSpace3">12</x:Double>
+    <x:Double x:Key="LumaSpace4">16</x:Double>
 </ResourceDictionary></Application.Resources>
 </Application>

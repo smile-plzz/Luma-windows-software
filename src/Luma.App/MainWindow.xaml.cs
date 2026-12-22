@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
         var width = Math.Min(1280, work.Width - 32); var height = Math.Min(850, work.Height - 32);
         AppWindow.MoveAndResize(new global::Windows.Graphics.RectInt32(work.X + (work.Width - width) / 2,
             work.Y + (work.Height - height) / 2, width, height));
+        Root.ActualThemeChanged += (_, _) => LumaTitleBar.Apply(AppWindow, Root.ActualTheme);
         Closed += OnClosed;
         AppWindow.Closing += (_, _) => OnClosed(this, null);
         placeTimer.Tick+=(_,_)=>SavePlace();
@@ -101,6 +102,7 @@ public sealed partial class MainWindow : Window
             {
                 settings.ThumbnailSize = 140;
                 settings.ShowNames = true;
+                settings.LayoutMode = "Uniform";
             }
             ApplyTheme();
             if (settings.RestoredFromCorruptedFile)
@@ -703,6 +705,7 @@ public sealed partial class MainWindow : Window
     private void ApplyTheme()
     {
         Root.RequestedTheme = Enum.TryParse<ElementTheme>(settings.Theme, out var theme) ? theme : ElementTheme.Default;
+        LumaTitleBar.Apply(AppWindow, Root.ActualTheme);
         if (MapOverlay.Visibility == Visibility.Visible)
         {
             RenderOfflineCanvas();
@@ -1038,11 +1041,11 @@ public sealed partial class MainWindow : Window
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-                var pathText = new TextBlock { Text = item.RelativePath, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, Opacity = 0.85 };
+                var pathText = new TextBlock { Text = item.RelativePath, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = LumaType.Caption, Opacity = 0.85 };
                 Grid.SetColumn(pathText, 0);
                 row.Children.Add(pathText);
 
-                var revealBtn = new Button { Content = "Reveal", FontSize = 11, Padding = new Thickness(6, 2, 6, 2) };
+                var revealBtn = new Button { Content = "Reveal", FontSize = LumaType.Caption, Padding = new Thickness(6, 2, 6, 2) };
                 revealBtn.Click += (_, _) =>
                 {
                     try { ShellFiles.RevealInExplorer(Resolve(item)); } catch (Exception ex) { Notify(ex.Message, true); }
