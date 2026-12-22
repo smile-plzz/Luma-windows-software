@@ -10,6 +10,13 @@ public sealed class AppSettings
     public bool Descending { get; set; } = true;
     public int GroupIndex { get; set; } = 2;
     public int ThumbnailSize { get; set; } = 190;
+
+    /// <summary>Uniform tile width after stretching columns to fill the gallery. Derived from the window, never saved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double TileWidth { get; set; } = 190;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double TileGap => Compact ? 2 : 4;
     public bool ShowNames { get; set; }
     public bool ShowDetails { get; set; }
     public bool ShowExactTime { get; set; }
@@ -69,7 +76,8 @@ public sealed class AppSettings
     public static AppSettings Load()
     {
         var settingsPath = Path.Combine(LocalRoot, "settings.json");
-        if (!File.Exists(settingsPath)) return new();
+        // New installs start with natural proportions; an existing settings file keeps whatever it had.
+        if (!File.Exists(settingsPath)) return new() { LayoutMode = "Adaptive" };
 
         try
         {

@@ -244,10 +244,31 @@ public sealed partial class MainWindow
             PreserveScrollAfterAppend(adaptiveScroll, savedOffset, queryCancellation);
     }
 
+    private void MediaGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (FitTilesToWidth()) foreach (var card in cards) card.UpdateTileSize();
+    }
+
+    /// <summary>Picks the column count for the chosen thumbnail size, then widens tiles so columns fill the row.</summary>
+    private bool FitTilesToWidth()
+    {
+        const double scrollBarReserve = 16;
+        var available = MediaGrid.ActualWidth - scrollBarReserve;
+        double width = settings.ThumbnailSize;
+        if (available > width)
+        {
+            var columns = Math.Max(1, Math.Floor(available / (width + settings.TileGap)));
+            width = Math.Floor(available / columns - settings.TileGap);
+        }
+        if (Math.Abs(width - settings.TileWidth) < 1) return false;
+        settings.TileWidth = width;
+        return true;
+    }
+
     private void JustifiedList_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (settings.LayoutMode != "Uniform") EnsureAdaptiveScrollHooked();
-        if (ready && settings.LayoutMode != "Uniform" && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 24)
+        if (ready && settings.LayoutMode != "Uniform" && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) >= 1)
             RebuildAdaptiveRows();
     }
 
@@ -1026,12 +1047,12 @@ public sealed partial class MainWindow
     private void SearchHelperFlyout_Opening(object? sender, object e)
     {
         SearchHelperPanel.Children.Clear();
-        SearchHelperPanel.Children.Add(new TextBlock { Text = "Quick search operators", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 13 });
+        SearchHelperPanel.Children.Add(new TextBlock { Text = "Quick search operators", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = LumaType.Body });
         var chips = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         var chips2 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         void AddOp(StackPanel target, string op)
         {
-            var b = new Button { Content = op, Padding = new Thickness(7, 3, 7, 3), FontSize = 11, Background = (Brush)Application.Current.Resources["LumaControl"] };
+            var b = new Button { Content = op, Padding = new Thickness(7, 3, 7, 3), FontSize = LumaType.Caption, Background = (Brush)Application.Current.Resources["LumaControl"] };
             b.Click += (_, _) =>
             {
                 SearchBox.Text = string.IsNullOrWhiteSpace(SearchBox.Text) ? op : SearchBox.Text.TrimEnd() + " " + op;
@@ -1048,7 +1069,7 @@ public sealed partial class MainWindow
 
         if (settings.RecentSearches.Count > 0)
         {
-            SearchHelperPanel.Children.Add(new TextBlock { Text = "Recent searches", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 12, Margin = new Thickness(0, 6, 0, 0) });
+            SearchHelperPanel.Children.Add(new TextBlock { Text = "Recent searches", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = LumaType.Caption, Margin = new Thickness(0, 6, 0, 0) });
             foreach (var rs in settings.RecentSearches.ToArray())
             {
                 var btn = new Button { Content = rs, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 4, 8, 4) };
@@ -1135,6 +1156,7 @@ public sealed partial class MainWindow
     private void UpdateAppearance()
     {
         var anchor = cards.FirstOrDefault(c => c.Realized);
+        FitTilesToWidth();
         foreach (var card in cards) card.UpdateView(); settings.Save();
         if (settings.LayoutMode != "Uniform") RebuildAdaptiveRows();
         else if (anchor is not null) MediaGrid.ScrollIntoView(anchor, ScrollIntoViewAlignment.Leading);

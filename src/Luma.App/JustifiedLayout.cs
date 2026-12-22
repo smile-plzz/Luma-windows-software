@@ -24,7 +24,7 @@ public static class JustifiedRowBuilder
 
         var rows = new List<GalleryRow>();
         var widthBudget = Math.Max(360, viewportWidth - 20);
-        var gap = compact ? 4.0 : 10.0;
+        var gap = compact ? 2.0 : 4.0;
         var targetHeight = Math.Clamp(baseSize * 0.92, 110, 310);
 
         var currentItems = new List<MediaCard>();
@@ -92,7 +92,7 @@ public static class JustifiedRowBuilder
             var totalGaps = Math.Max(0, currentItems.Count - 1) * gap;
             var estimatedWidth = aspectSum * targetHeight + totalGaps;
 
-            if (estimatedWidth >= widthBudget || currentItems.Count >= 6)
+            if (estimatedWidth >= widthBudget)
             {
                 Flush(justify: true);
             }

@@ -159,8 +159,8 @@ public sealed class MediaCard : INotifyPropertyChanged
     public Visibility FavoriteBadgeVisibility => Item.Favorite ? Visibility.Visible : Visibility.Collapsed;
     public string FavoriteGlyph => Item.Favorite ? "★" : "☆";
 
-    public double TileWidth => settings.ThumbnailSize;
-    public double TileHeight => settings.ThumbnailSize * 0.75;
+    public double TileWidth => settings.TileWidth;
+    public double TileHeight => Math.Round(settings.TileWidth * 0.75);
 
     private double adaptiveWidth;
     private double adaptiveHeight;
@@ -182,7 +182,8 @@ public sealed class MediaCard : INotifyPropertyChanged
     public int DecodedWidth { get; set; }
     public int DecodedHeight { get; set; }
 
-    public Thickness Spacing => new(settings.Compact ? 2 : 5);
+    public Thickness Spacing => new(settings.TileGap / 2);
+    public Thickness AdaptiveSpacing => new(0, 0, settings.TileGap, settings.TileGap);
     public Visibility Labels => settings.ShowNames ? Visibility.Visible : Visibility.Collapsed;
     public Visibility Details => settings.ShowDetails ? Visibility.Visible : Visibility.Collapsed;
     public Stretch Fit => settings.LayoutMode != "Uniform" || settings.FitImages ? Stretch.Uniform : Stretch.UniformToFill;
@@ -233,11 +234,16 @@ public sealed class MediaCard : INotifyPropertyChanged
     public BitmapImage? Thumbnail { get => thumbnail; set { thumbnail = value; Changed(nameof(Thumbnail)); Changed(nameof(PlaceholderVisibility)); } }
     private BitmapImage? thumbnail;
 
+    public void UpdateTileSize()
+    {
+        Changed(nameof(TileWidth)); Changed(nameof(TileHeight));
+    }
+
     public void UpdateView()
     {
         foreach (var name in new[]
         {
-            nameof(TileWidth), nameof(TileHeight), nameof(Spacing),
+            nameof(TileWidth), nameof(TileHeight), nameof(Spacing), nameof(AdaptiveSpacing),
             nameof(Labels), nameof(Details), nameof(Fit), nameof(Caption), nameof(TooltipText)
         }) Changed(name);
     }

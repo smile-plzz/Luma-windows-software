@@ -871,7 +871,7 @@ public sealed partial class MainWindow
         {
             Text = $"Assigns coordinates to {targets.Length:N0} item(s) inside Luma's local catalog only. Original files are never modified.",
             TextWrapping = TextWrapping.Wrap,
-            FontSize = 12,
+            FontSize = LumaType.Caption,
             Opacity = 0.75
         });
         panel.Children.Add(coordBox);
@@ -1339,7 +1339,7 @@ public sealed partial class MainWindow
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(999),
                     Padding = new Thickness(7, 2, 7, 2),
-                    Child = new TextBlock { Text = text, Foreground = whiteBrush, FontSize = 11, FontWeight = FontWeights.SemiBold }
+                    Child = new TextBlock { Text = text, Foreground = whiteBrush, FontSize = LumaType.Caption, FontWeight = FontWeights.SemiBold }
                 };
             }
             else
@@ -1412,7 +1412,7 @@ public sealed partial class MainWindow
             {
                 Text = place.Title,
                 Foreground = pillFg,
-                FontSize = 11.5,
+                FontSize = LumaType.Caption,
                 FontWeight = FontWeights.SemiBold,
                 MaxWidth = 148,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -1427,7 +1427,7 @@ public sealed partial class MainWindow
                 {
                     Text = place.Count > 999 ? $"{Math.Round(place.Count / 1000.0)}k" : place.Count.ToString(),
                     Foreground = whiteBrush,
-                    FontSize = 10.5,
+                    FontSize = LumaType.Caption,
                     FontWeight = FontWeights.Bold
                 }
             });
@@ -1528,7 +1528,7 @@ public sealed partial class MainWindow
                     {
                         Text = list.Count > 999 ? $"{Math.Round(list.Count / 1000.0)}k" : list.Count.ToString(),
                         Foreground = pinBorder,
-                        FontSize = 11,
+                        FontSize = LumaType.Caption,
                         FontWeight = FontWeights.SemiBold,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
