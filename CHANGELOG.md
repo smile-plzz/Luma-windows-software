@@ -3,7 +3,7 @@
 All notable changes to Luma are documented in this file.
 The format is based on Keep a Changelog. Plain language, no em-dashes.
 
-## [Unreleased]
+## [0.8.0] - Unreleased
 
 ### Changed (v0.8 redesign)
 - One set of design tokens in `App.xaml`: four text sizes, three corner radii, 4px spacing steps, and neutral greys with your Windows accent color.
@@ -19,7 +19,16 @@ The format is based on Keep a Changelog. Plain language, no em-dashes.
 - Settings is a full page with General, Library, Storage, Privacy and About. Exclusions, tags and duplicates are pages too, and stay open while you work. Settings now save as you change them.
 - The selection bar floats at the bottom center with Favorite, Album, Tag, Move, Delete and More.
 - The details panel shows a preview, date, size, camera and place. Tags are chips: add one by typing, remove one by clicking it. Editing tags on several files no longer replaces their other tags.
-- Map search is always visible. Scan GPS, Pin mode, Filmstrip and the online map option moved into More.
+- Map search is always visible. Scan GPS, Pin mode, Filmstrip and the online map option moved into Map options.
+
+### Added (v0.8)
+- `Ctrl+K` opens a command palette that finds any action, album, smart collection, folder or tag.
+- Search suggests tags, places, folders, years and filters as you type, so you do not need to remember operators such as `tag:` or `size:>`.
+- Folders on internal drives update by themselves when files are added, changed or removed. Turn this off in Settings, Library. External drives still update only when you choose Refresh.
+- First launch has three steps: add a folder, choose a look, and browse while Luma scans.
+
+### Fixed (v0.8)
+- A month filter is restored after a restart or Back whatever the sort order.
 
 ### Removed (v0.8 redesign)
 - `Ctrl+H` and the header toggle, because the header is now a single row.

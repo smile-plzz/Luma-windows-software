@@ -9,7 +9,7 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 1. Download the `win-x64` portable ZIP from the GitHub Releases page.
 2. Right-click the ZIP and choose **Extract All...** into a writable folder (for example, `C:\Apps\Luma`). Do not run `Luma.App.exe` directly from inside Explorer's ZIP preview, and keep all bundled `.dll`, `.pri`, and `Assets` files beside `Luma.App.exe`.
 3. On first launch, Windows Defender SmartScreen may warn that the app is unrecognized because Luma is currently unsigned. Select **More info**, then **Run anyway**. You can verify the ZIP against the published `SHA256SUMS.txt` digest before running.
-4. Click **Add folder or drive** (or drag any folder onto the welcome screen). Scanning is strictly read-only: your first photos appear quickly while indexing continues in the background.
+4. Choose **Use my Pictures folder** or another folder or drive (or drag any folder onto the welcome screen), then pick a layout and theme. Scanning is strictly read-only: your first photos appear quickly while indexing continues in the background.
 
 ## 2. How Browsing & Viewing Work
 
@@ -22,6 +22,8 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 - **Remembers where you left off:** When enabled in Settings, Luma restores your active view, filters, and scroll position on your next launch without rescanning external drives.
 
 ## 3. Organizing & Finding Media
+- **Find anything:** Press `Ctrl+K` and type the name of an action, album, folder or tag. Use the arrow keys and `Enter`.
+- **Search suggestions:** Type ordinary words such as `beach`, `2024` or `large`. Pick a suggestion to turn the word into a filter.
 
 - **Search bar (`Ctrl+F`):** Type any part of a filename, folder, tag, camera model, or place name. Use quotes for multi-word values:
   - `tag:"Family Trip"` `-tag:blur`
@@ -36,6 +38,7 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 
 ## 4. Working Safely with External Drives
 
+- **Automatic updates:** Folders on internal drives update by themselves a few seconds after files change. Turn this off in **Settings, Library**. External drives are never watched, so they can always be ejected; choose **Refresh** to update them.
 - Luma identifies drives by Windows Volume GUID and serial fingerprint, not only drive letter. Replugging an archive HDD as `F:` instead of `D:` reconnects your existing library, tags, favorites, albums, and thumbnails in place.
 - **What works offline (drive unplugged):** Browsing metadata, search, filters, Memories, Map overview, viewing prepared thumbnails, and editing Favorites, tags, virtual albums, and manual map pins.
 - **What requires connecting the drive:** Opening full originals, showing in Explorer, copying, moving, renaming, undoing past moves back to that drive, deleting, and generating missing previews.
@@ -60,6 +63,7 @@ To uninstall Luma cleanly, close Luma, delete the extracted Luma app folder, and
 ## 7. Keyboard Shortcuts (`F1`)
 
 - `F1`: Open Keyboard shortcuts & help
+- `Ctrl+K`: Find any action, album, folder or tag
 - `Ctrl+F`: Focus search
 - `Space`: Toggle focused card in Select mode
 - `Enter`: Open in default Windows app / play video

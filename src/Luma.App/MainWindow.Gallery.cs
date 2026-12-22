@@ -879,7 +879,10 @@ public sealed partial class MainWindow
 
     private async void SearchChanged(object sender, TextChangedEventArgs e)
     {
+        // The clear button takes this spot while there is text.
+        SearchHelperButton.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (!ready || restoringPlace) return;
+        ShowSuggestions();
         searchCancellation?.Cancel();
         if (activeQuery is not null
             && string.Equals(SearchBox.Text.Trim(), activeQuery.Search ?? "", StringComparison.Ordinal)

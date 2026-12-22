@@ -55,6 +55,7 @@ public sealed partial class MainWindow : Window
         InitializeShell();
         InitializePages();
         InitializeDetails();
+        InitializeAssist();
         try
         {
             if (Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
@@ -106,6 +107,7 @@ public sealed partial class MainWindow : Window
                 settings.ThumbnailSize = 140;
                 settings.ShowNames = true;
                 settings.LayoutMode = "Uniform";
+                settings.WatchFolders = false;
             }
             ApplyTheme();
             if (settings.RestoredFromCorruptedFile)
@@ -172,6 +174,7 @@ public sealed partial class MainWindow : Window
 
             UpdateLoadingVeil(detail: "Restoring your previous view and position…", percent: 92);
             await RestorePlace();
+            ShowWelcomeIfNew();
         }
         finally
         {
@@ -210,6 +213,8 @@ public sealed partial class MainWindow : Window
         placeTimer.Stop();
         ready = false;
         availabilityTimer.Stop();
+        updateTimer.Stop();
+        folderWatcher.Dispose();
         workTimer.Stop();
         scanCancellation?.Cancel();
         queryCancellation?.Cancel();
@@ -264,6 +269,7 @@ public sealed partial class MainWindow : Window
             var labels = await catalog.SourceLabelsAsync();
             var signature = string.Join(";", all.Select(s => s.Id + s.IsOnline + s.RootPath + (labels.TryGetValue(s.Id,out var label) ? label : "")));
             var changed = signature != sourceSignature; sourceSignature = signature;
+            SyncFolderWatcher(all);
             if (changed) InvalidateMapCache(resetBackfillCheck: true);
             if(!changed && Sources.ItemsSource is not null) return;
             var choices = new List<SourceChoice> { new(null, "All sources") };
@@ -312,7 +318,7 @@ public sealed partial class MainWindow : Window
         await Scan(connected);
     },true);
     private Task RescanCurrent() => RefreshSources(SelectedSource);
-    private async Task Scan(IEnumerable<SourceInfo> sources, bool reuseExisting = false)
+    private async Task Scan(IEnumerable<SourceInfo> sources, bool reuseExisting = false, bool automatic = false)
     {
         scanning = true; workClock.Restart(); workTimer.Start(); scanCancellation = new(); Busy.IsActive = true; CancelButton.Visibility = Visibility.Visible;
         AddSourceButton.IsEnabled = false;
@@ -336,7 +342,7 @@ public sealed partial class MainWindow : Window
                 count += opened.MediaCount;
                 if (!opened.UsedSavedCatalog) scannedIds.Add(source.Id);
             }
-            await LoadSources(); InvalidateMapCache(resetBackfillCheck: true); await Refresh(); published = true;
+            await LoadSources(); InvalidateMapCache(resetBackfillCheck: true); await (automatic ? RefreshInPlace() : Refresh()); published = true;
             if (scannedIds.Count == 0)
             {
                 Status.Text = $"{count:N0} saved items · Ready";
@@ -352,6 +358,7 @@ public sealed partial class MainWindow : Window
             }
             InvalidateMapCache(resetBackfillCheck: true);
             Status.Text=$"Import complete · {count:N0} items";
+            if (automatic) return;
             var warnings=(await catalog.IndexingWarningsAsync()).Count(w=>scannedIds.Contains(w.SourceId));
             Notify(warnings>0 ? $"Indexed {count:N0} media files; {warnings} inaccessible folder(s) skipped. Older catalog entries were retained. See Activity, fix access, then refresh." : $"Scan complete: {count:N0} media files. Metadata saved. Navigate or Reset to apply new dates without shifting your current view.");
         }
@@ -714,7 +721,7 @@ public sealed partial class MainWindow : Window
     }
     private bool HandleShortcut(KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (!ready || IsUiLocked || PageOpen || activeDialogs > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox) return false;
+        if (!ready || IsUiLocked || PageOpen || Welcome.Visibility == Visibility.Visible || Palette.Visibility == Visibility.Visible || activeDialogs > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox) return false;
         e.Handled = true; return true;
     }
     private async void CopyShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await ClipboardAction(() => Copy(false)); }
@@ -760,7 +767,12 @@ public sealed partial class MainWindow : Window
     }
     private async void EscapeShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (PageOpen)
+        if (Palette.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            Palette.Close();
+        }
+        else if (PageOpen)
         {
             if (activeDialogs > 0) return;
             e.Handled = true;
@@ -921,6 +933,7 @@ public sealed partial class MainWindow : Window
             "Gallery shortcuts:\n" +
             "  Enter / Double-click: Open selected original in your default Windows app (photos & videos)\n" +
             "  Space: Toggle card selection in Select mode\n" +
+            "  Ctrl+K: Find any action, album, folder or tag\n" +
             "  Ctrl+F: Focus Search (supports tag:\"Multi Word\", location:\"New York\", year:2025)\n" +
             "  Ctrl+A / Esc: Select loaded items / Clear selection or close Map\n" +
             "  Ctrl+C / X / V: Copy, Cut, Paste originals\n" +

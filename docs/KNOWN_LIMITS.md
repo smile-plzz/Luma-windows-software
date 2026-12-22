@@ -7,7 +7,7 @@ Honest summary of what Luma does today, current boundaries, and platform constra
 - **Unsigned portable binary:** Triggering Windows Defender SmartScreen on first download is expected until an Authenticode signing decision (`D-2`) is made. Always extract the entire ZIP to a writable folder and verify `SHA256SUMS.txt`.
 
 ## Scanning & External Changes
-- **Explicit Rescan for external edits:** After initial indexing, Luma does not run a permanent NTFS/USN filesystem watcher across external drives in the background. Files added, renamed, or deleted outside Luma appear after clicking **Refresh library** (and moved files can reconcile via saved size/timestamp heuristics).
+- **Explicit Refresh for external drives:** Folders on internal drives update by themselves while Luma is open. Luma does not run a permanent NTFS/USN filesystem watcher across external drives in the background. Files added, renamed, or deleted outside Luma appear after clicking **Refresh library** (and moved files can reconcile via saved size/timestamp heuristics).
 - **OneDrive / Cloud placeholders skipped:** Offline cloud-only reparse/placeholder files are intentionally skipped during scans so indexing never forces accidental cloud downloads.
 - **Symlinks & junction points skipped:** Prevents directory loops and duplicate indexing.
 

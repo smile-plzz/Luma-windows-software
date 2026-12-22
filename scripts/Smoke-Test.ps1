@@ -51,7 +51,7 @@ function Write-SmokeStep([string]$Step) {
 Write-SmokeStep "Checking executable metadata"
 $exe = (Resolve-Path $Executable).Path
 $version=[System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-if ($version.ProductName -ne 'Luma' -or $version.FileVersion -ne '0.7.0.0' -or $version.FileDescription -ne 'Luma - Local media gallery') { throw 'Executable branding/version metadata is incorrect.' }
+if ($version.ProductName -ne 'Luma' -or $version.FileVersion -ne '0.8.0.0' -or $version.FileDescription -ne 'Luma - Local media gallery') { throw 'Executable branding/version metadata is incorrect.' }
 if (!(Test-Path (Join-Path (Split-Path $exe) 'Assets/Luma.ico'))) { throw 'Window icon is missing.' }
 $icon=[System.Drawing.Icon]::ExtractAssociatedIcon($exe)
 if (!$icon) { throw 'Executable icon is missing.' }
@@ -626,6 +626,70 @@ try {
     Move-Item ($fixtureRoot + ' disconnected') $fixtureRoot
     Reset-View
     Wait-Control 'fixture000.bmp' | Out-Null
+    # New files on this PC appear by themselves once automatic updates are on.
+    Open-SettingsTab 'Library'
+    (Find-Id 'WatchFolders').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Close-Page
+    Start-Sleep -Seconds 1
+    Copy-Item (Join-Path $fixtureRoot 'fixture001.bmp') (Join-Path $fixtureRoot 'auto-added.bmp')
+    Wait-Control 'auto-added.bmp' | Out-Null
+    Open-SettingsTab 'Library'
+    (Find-Id 'WatchFolders').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Close-Page
+    # Plain words become filters, and the command palette reaches folders.
+    $box=Wait-Control 'Search library'
+    $box.SetFocus(); Start-Sleep -Seconds 1
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('tri')
+    Wait-Control 'Folder: Trips' | Out-Null
+    $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('')
+    Invoke-More 'Find anything… (Ctrl+K)'
+    $palette=Wait-Control 'Command palette'
+    $palette.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue('trips')
+    Wait-Control 'Trips, Folder in FIXTURE ORIGINALS' | Out-Null
+    $palette.SetFocus(); Send-Keystroke '{ENTER}'
+    Wait-Control '1 item' | Out-Null
+    Reset-View
+    Wait-Control 'fixture000.bmp' | Out-Null
+    'PASS: automatic update, search suggestions and command palette.' | Set-Content artifacts/qa/assist.txt
+    # These change the whole desktop or need the real keyboard focus, so they only run on the build machine.
+    if ($env:CI -eq 'true') {
+        (Wait-Control 'Search library').SetFocus()
+        $visited=@()
+        for ($t=0;$t -lt 45;$t++) {
+            Send-Keystroke '{TAB}'
+            $focused=[System.Windows.Automation.AutomationElement]::FocusedElement.Current
+            if ($focused.ProcessId -ne $process.Id) { throw 'Tab left the Luma window.' }
+            $visited+="$($focused.ControlType.ProgrammaticName) | $($focused.AutomationId) | $($focused.Name)"
+        }
+        $visited | Set-Content artifacts/qa/keyboard-walk.txt
+        if ($visited | Where-Object { $_ -match '\| $' }) { throw 'A control reached with Tab has no accessible name. See keyboard-walk.txt.' }
+        foreach ($stop in 'Filters','Gallery view options','More options','Settings') {
+            if (!($visited | Where-Object { $_.EndsWith("| $stop") })) { throw "Tab did not reach: $stop" }
+        }
+        Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class ContrastTheme {
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] struct Info { public int Size; public int Flags; public string Scheme; }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern bool SystemParametersInfoW(uint action, uint size, ref Info info, uint update);
+    public static void Set(bool on) {
+        var info = new Info { Flags = on ? 1 : 0, Scheme = "High Contrast Black" }; info.Size = Marshal.SizeOf(typeof(Info));
+        if (!SystemParametersInfoW(0x43, (uint)info.Size, ref info, 2)) throw new System.ComponentModel.Win32Exception();
+    }
+}
+"@
+        [ContrastTheme]::Set($true)
+        try {
+            Start-Sleep -Seconds 5
+            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/contrast-gallery.png')
+            Invoke-More 'Find anything… (Ctrl+K)'
+            Start-Sleep -Seconds 1
+            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/contrast-palette.png')
+            (Wait-Control 'Command palette').SetFocus(); Send-Keystroke '{ESC}'
+            Open-SettingsTab 'Library'
+            Save-ScreenCapture (Join-Path (Get-Location) 'artifacts/qa/contrast-settings.png')
+            Close-Page
+        } finally { [ContrastTheme]::Set($false); Start-Sleep -Seconds 3 }
+    }
     if ((Wait-Control 'Activity').Current.HelpText -notlike '*elapsed*') { throw 'Activity help text is missing.' }
     $phases=Get-Content (Join-Path $smokeRoot 'import-phases.txt')
     if ($phases -notcontains 'discovery' -or $phases -notcontains 'metadata') { throw 'Import phases were not both reported.' }

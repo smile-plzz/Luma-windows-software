@@ -173,3 +173,14 @@ Decision: Option B. It gives the same look, and keeps drag and drop onto albums,
 Consequences: Saved views keep the old `Place.Navigation` numbers (1 Photos, 2 Videos, 3 Favorites, 4 Memories) and add an optional `Kind`, so existing settings files load unchanged. `Smoke-Test.ps1` uses the new control names.
 Evidence: `src/Luma.App/MainWindow.Shell.cs`, `src/Luma.App/DateScrubber.cs`, `src/Luma.Core/TimelinePosition.cs`.
 Reversible: yes
+
+## D-16: Lift the D-4 freeze for four v0.8 features
+
+Context: The v0.8 plan adds a command palette, search suggestions, automatic updates and a first run. D-4 froze new features until v0.7.0 stabilized.
+Options:
+- A: Ship only the redesign and keep the freeze.
+- B: Lift the freeze for these four features.
+Decision: Option B. Each one makes existing abilities easier to reach. No new cloud, editing, viewer or face features.
+Consequences: `FileSystemWatcher` runs only for connected folders on internal drives. USB, FireWire and memory-card disks are never watched, because an open handle can block ejecting. Watching only triggers the ordinary read-only scan, after three quiet seconds, never while another task, dialog, page or selection is active, and with a rest between scans that grows with scan time. New settings: `WatchFolders` (on) and `WelcomeSeen`.
+Evidence: `src/Luma.App/MainWindow.Assist.cs`, `src/Luma.Windows/FolderWatcher.cs`, `src/Luma.Core/SearchSuggestions.cs`.
+Reversible: yes

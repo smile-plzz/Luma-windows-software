@@ -13,7 +13,7 @@
   </Grid.Resources>
   <Grid.KeyboardAccelerators>
    <KeyboardAccelerator Key="C" Modifiers="Control" Invoked="CopyShortcut"/><KeyboardAccelerator Key="X" Modifiers="Control" Invoked="CutShortcut"/><KeyboardAccelerator Key="V" Modifiers="Control" Invoked="PasteShortcut"/><KeyboardAccelerator Key="A" Modifiers="Control" Invoked="SelectShortcut"/><KeyboardAccelerator Key="Delete" Invoked="DeleteShortcut"/><KeyboardAccelerator Key="F2" Invoked="RenameShortcut"/>
-   <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="SearchShortcut"/><KeyboardAccelerator Key="B" Modifiers="Control" Invoked="ToggleSidebarShortcut"/>
+   <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="SearchShortcut"/><KeyboardAccelerator Key="K" Modifiers="Control" Invoked="PaletteShortcut"/><KeyboardAccelerator Key="B" Modifiers="Control" Invoked="ToggleSidebarShortcut"/>
    <KeyboardAccelerator Key="Left" Modifiers="Menu" Invoked="BackHistoryShortcut"/><KeyboardAccelerator Key="Home" Invoked="ScrollTopShortcut"/><KeyboardAccelerator Key="End" Invoked="ScrollBottomShortcut"/>
    <KeyboardAccelerator Key="F5" Invoked="RefreshShortcut"/><KeyboardAccelerator Key="Enter" Invoked="OpenShortcut"/><KeyboardAccelerator Key="Escape" Invoked="EscapeShortcut"/><KeyboardAccelerator Key="F1" Invoked="HelpShortcut"/>
   </Grid.KeyboardAccelerators>
@@ -133,7 +133,12 @@
      <SelectorBarItem Text="All" IsSelected="True"/><SelectorBarItem Text="Photos"/><SelectorBarItem Text="Videos"/>
     </SelectorBar>
     <Grid x:Name="SearchHost" Grid.Column="3" Margin="0,0,12,0" MaxWidth="400" HorizontalAlignment="Stretch" VerticalAlignment="Center">
-     <TextBox x:Name="SearchBox" PlaceholderText="Search" Padding="10,7,36,7" TextChanged="SearchChanged" KeyDown="SearchBox_KeyDown" AutomationProperties.Name="Search library" ToolTipService.ToolTip="Search names, folders, tags and places (Ctrl+F)" AutomationProperties.HelpText="Search saved filenames, folders, tags and places, including offline items."/>
+     <TextBox x:Name="SearchBox" PlaceholderText="Search" Padding="10,7,36,7" TextChanged="SearchChanged" KeyDown="SearchBox_KeyDown" PreviewKeyDown="SearchPreviewKeyDown" GotFocus="SearchGotFocus" LostFocus="SearchLostFocus" AutomationProperties.Name="Search library" ToolTipService.ToolTip="Search names, folders, tags and places (Ctrl+F)" AutomationProperties.HelpText="Search saved filenames, folders, tags and places, including offline items."/>
+     <Popup x:Name="SuggestPopup" VerticalOffset="40"><Border x:Name="SuggestBorder" Padding="4" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusMedium}">
+      <ListView x:Name="SuggestList" SelectionMode="Single" IsTabStop="False" IsItemClickEnabled="True" ItemClick="SuggestionClicked" ContainerContentChanging="SidebarItemChanging" AutomationProperties.Name="Search suggestions">
+       <ListView.ItemTemplate><DataTemplate><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="1" Text="{Binding Kind}" FontSize="{StaticResource LumaTextCaption}" Opacity="0.6" VerticalAlignment="Center"/></Grid></DataTemplate></ListView.ItemTemplate>
+      </ListView>
+     </Border></Popup>
      <Button x:Name="SearchHelperButton" Style="{StaticResource LumaIconButton}" Width="28" Height="28" Margin="0,0,4,0" HorizontalAlignment="Right" AutomationProperties.Name="Search helpers and history" ToolTipService.ToolTip="Recent searches and quick filters">
       <FontIcon Glyph="&#xE70D;" FontSize="10"/>
       <Button.Flyout><Flyout x:Name="SearchHelperFlyout" Opening="SearchHelperFlyout_Opening"><StackPanel x:Name="SearchHelperPanel" Width="260" Spacing="6"/></Flyout></Button.Flyout>
@@ -184,6 +189,8 @@
      <Button Style="{StaticResource LumaIconButton}" AutomationProperties.Name="More options" ToolTipService.ToolTip="More">
       <FontIcon Glyph="&#xE712;" FontSize="16"/>
       <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight">
+       <MenuFlyoutItem Text="Find anything… (Ctrl+K)" Click="OpenPaletteMenu"/>
+       <MenuFlyoutSeparator/>
        <ToggleMenuFlyoutItem x:Name="SelectMode" Text="Select" Click="SelectModeChanged"/>
        <ToggleMenuFlyoutItem x:Name="InspectorToggle" AutomationProperties.AutomationId="InspectorToggle" Text="Details" Click="InspectorChanged"/>
        <MenuFlyoutSeparator/>
@@ -636,6 +643,8 @@
   <Border x:Name="Toast" Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="560" Margin="16,0,16,72" Padding="16,10" CornerRadius="{StaticResource LumaRadiusMedium}" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,24" Visibility="Collapsed" PointerEntered="ToastPointerEntered" PointerExited="ToastPointerExited">
    <TextBlock x:Name="ToastText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
   </Border>
+  <local:PaletteView x:Name="Palette" Grid.ColumnSpan="2" Visibility="Collapsed"/>
+  <local:WelcomeView x:Name="Welcome" Grid.ColumnSpan="2" Visibility="Collapsed" AllowDrop="True" DragOver="EmptyStateDragOver" Drop="WelcomeDrop"/>
   </Grid> <!-- End WorkspaceRoot -->
   </ContentControl>
 

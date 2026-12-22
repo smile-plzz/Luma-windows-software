@@ -166,6 +166,11 @@ public sealed partial class MainWindow
             body.Children.Add(SourceCard(source, SourceName(source, labels), counts.GetValueOrDefault(source.Id), checkpoints.FirstOrDefault(c => c.SourceId == source.Id)?.MediaCount));
         body.Children.Add(ActionButton("Add folder…", async () => await PageAction(AddFolderFromPage)));
 
+        var watch = new ToggleSwitch { IsOn = settings.WatchFolders, MinWidth = 0, Margin = new Thickness(0) };
+        AutomationProperties.SetAutomationId(watch, "WatchFolders");
+        watch.Toggled += async (_, _) => { settings.WatchFolders = watch.IsOn; settings.Save(); await Guard(async () => SyncFolderWatcher(await Task.Run(() => catalog.SourcesAsync()))); };
+        body.Children.Add(SettingRow("\uE895", "Add new photos automatically", "For folders on this PC's internal drives. External drives update when you choose Refresh.", watch));
+
         body.Children.Add(PageHeading("Organize"));
         body.Children.Add(SettingRow("\uED1A", "Exclusions", "Folders, drives and file types to hide.", ActionButton("Manage exclusions…", async () => await Guard(() => OpenPage(PageExclusions)))));
         body.Children.Add(SettingRow("\uE8EC", "Tags", "Rename, merge or delete tags.", ActionButton("Manage tags…", async () => await Guard(() => OpenPage(PageTags)))));
@@ -228,13 +233,14 @@ public sealed partial class MainWindow
         return Card(content);
     }
 
-    private async Task BrowseSource(string id)
+    private async Task BrowseSource(string id, string folder = "")
     {
         ready = false;
         LeaveScopes();
         ClearFilterControls();
         SetKind(null);
         Sources.SelectedItem = ((IEnumerable<SourceChoice>)Sources.ItemsSource).FirstOrDefault(s => s.Id == id);
+        FolderFilter.Text = folder;
         Navigation.SelectedIndex = -1;
         MemoryDate.Visibility = Visibility.Collapsed;
         ready = true;
