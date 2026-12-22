@@ -3,7 +3,7 @@
 All notable changes to Luma are documented in this file.
 The format is based on Keep a Changelog. Plain language, no em-dashes.
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-22
 
 ### Changed (v0.8 redesign)
 - One set of design tokens in `App.xaml`: four text sizes, three corner radii, 4px spacing steps, and neutral greys with your Windows accent color.
