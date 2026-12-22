@@ -214,7 +214,7 @@ public sealed partial class MainWindow
     private void SidebarItemChanging(ListViewBase sender, ContainerContentChangingEventArgs e)
     {
         if (e.InRecycleQueue) return;
-        AutomationProperties.SetName(e.ItemContainer, e.Item?.ToString() ?? "");
+        AutomationProperties.SetName(e.ItemContainer, e.Item is CachedFolder folder ? folder.Name : e.Item?.ToString() ?? "");
         // "All sources" is the unfiltered state behind Library, so it needs no row of its own.
         e.ItemContainer.Visibility = e.Item is SourceChoice { Id: null } ? Visibility.Collapsed : Visibility.Visible;
     }
