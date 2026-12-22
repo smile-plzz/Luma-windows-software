@@ -36,6 +36,8 @@ public sealed partial class MainWindow
         {
             if (e.NewSize.Width >= NarrowWindow) narrowSidebarOpen = false;
             ApplySidebarWidth();
+            var labels = e.NewSize.Width >= 900 ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var label in new[] { FavoriteLabel, AlbumActionLabel, TagActionLabel, MoveActionLabel, DeleteActionLabel }) label.Visibility = labels;
         };
     }
 
@@ -122,6 +124,7 @@ public sealed partial class MainWindow
     private async void NavigationChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || restoringPlace || Navigation.SelectedIndex < 0) return;
+        ClosePages();
         PushNavigationHistory();
         ready = false;
         LeaveScopes();
@@ -142,6 +145,7 @@ public sealed partial class MainWindow
         if (suppressFilterEvents > 0 || !ready || restoringPlace) return;
         if (Sources.SelectedItem is null) { Navigation.SelectedIndex = 0; return; }
         if (SelectedSource == activeQuery?.SourceId && activeQuery is not null) return;
+        ClosePages();
         PushNavigationHistory();
         ready = false;
         LeaveScopes(keepSource: true);
@@ -184,7 +188,7 @@ public sealed partial class MainWindow
         SidebarColumn.Width = new GridLength(width);
         var labels = rail ? Visibility.Collapsed : Visibility.Visible;
         SidebarSections.Visibility = labels;
-        foreach (var label in new FrameworkElement[] { NavLibraryText, NavFavoritesText, NavMemoriesText, NavMapText, NavStorageText, NavSettingsText, ActivityText })
+        foreach (var label in new FrameworkElement[] { NavLibraryText, NavFavoritesText, NavMemoriesText, NavMapText, NavSettingsText, ActivityText })
             label.Visibility = labels;
     }
 
@@ -243,6 +247,25 @@ public sealed partial class MainWindow
         SelectMode.IsChecked = false;
         ClearAllSelections();
         SelectModeChanged(sender, e);
+    }
+
+    // Clicking the destination that is already selected still leaves an open page.
+    private void SidebarItemClick(object sender, ItemClickEventArgs e) => ClosePages();
+
+    private void InitializeDetails()
+    {
+        // Menu toggles have no Checked event, so watch the property to catch both clicks and code.
+        foreach (var toggle in new[] { MapDrawerToggle, MapStripToggle })
+            toggle.RegisterPropertyChangedCallback(ToggleMenuFlyoutItem.IsCheckedProperty, (_, _) => MapChromeToggled(this, new RoutedEventArgs()));
+        MapPinModeToggle.RegisterPropertyChangedCallback(ToggleMenuFlyoutItem.IsCheckedProperty, (_, _) => MapPinModeToggled(this, new RoutedEventArgs()));
+        Details.CloseRequested += (s, e) => { InspectorToggle.IsChecked = false; InspectorChanged(s, e); };
+        Details.OpenRequested += OpenSelected;
+        Details.RevealRequested += RevealSelected;
+        Details.MapRequested += ShowSelectedOnMap;
+        Details.PinRequested += PinSelectedOnMap;
+        Details.AlbumRequested += AddToAlbum;
+        Details.TagsAdded += async (_, tags) => await Guard(() => ChangeTags(TagText.Split(tags), []), true);
+        Details.TagRemoved += async (_, tag) => await Guard(() => ChangeTags([], [tag]), true);
     }
 
     // ---- Date scrubber -------------------------------------------------------------------

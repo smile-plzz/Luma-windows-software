@@ -241,11 +241,11 @@ public sealed partial class MainWindow
         if (MapToggleModeButton is null) return;
         MapToggleModeButton.Visibility = Visibility.Visible;
         if (MapWebHost.Visibility == Visibility.Visible && mapOnlineConsentGranted)
-            MapToggleModeButton.Content = "Offline canvas";
+            MapToggleModeButton.Text = "Offline canvas";
         else if (mapOnlineConsentGranted)
-            MapToggleModeButton.Content = "Online map";
+            MapToggleModeButton.Text = "Online map";
         else
-            MapToggleModeButton.Content = "Load online map (this session)";
+            MapToggleModeButton.Text = "Load online map (this session)";
     }
 
     private async void OpenMapView(object sender, RoutedEventArgs e)

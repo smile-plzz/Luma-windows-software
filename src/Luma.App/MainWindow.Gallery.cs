@@ -1097,14 +1097,7 @@ public sealed partial class MainWindow
         await Guard(Refresh);
     }
 
-    private void InspectorChanged(object sender, RoutedEventArgs e)
-    {
-        if (!ready) return;
-        var show = InspectorToggle.IsChecked == true;
-        var wasVisible = Inspector.Visibility == Visibility.Visible;
-        Inspector.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show && !wasVisible) AnimatePanelEntrance(Inspector, 16f, 0f, 160);
-    }
+    private async void InspectorChanged(object sender, RoutedEventArgs e) => await Guard(() => ShowDetails(InspectorToggle.IsChecked));
 
     private void GalleryWheel(object sender, PointerRoutedEventArgs e)
     {

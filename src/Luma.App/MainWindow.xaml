@@ -8,9 +8,6 @@
     <Style TargetType="ToggleButton"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="10,7"/></Style>
     <Style TargetType="ComboBox"><Setter Property="Background" Value="{ThemeResource LumaControl}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="10,7"/></Style>
     <Style TargetType="TextBox"><Setter Property="Background" Value="{ThemeResource LumaControl}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="10,7"/></Style>
-    <Style x:Key="LumaIconButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="0"/><Setter Property="Width" Value="40"/><Setter Property="Height" Value="36"/></Style>
-    <Style x:Key="LumaNavButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="12,0"/><Setter Property="MinHeight" Value="40"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
-    <Style x:Key="LumaSectionButton" TargetType="Button" BasedOn="{StaticResource LumaNavButton}"><Setter Property="MinHeight" Value="28"/></Style>
     <Style TargetType="ListViewItem"><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="12,0"/><Setter Property="Margin" Value="0,1"/><Setter Property="MinHeight" Value="40"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
    </ResourceDictionary>
   </Grid.Resources>
@@ -34,7 +31,7 @@
    </Button>
    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Padding="8,0,8,16" Spacing="4">
-     <ListView x:Name="Navigation" SelectionChanged="NavigationChanged" SelectedIndex="0" AutomationProperties.Name="Library views">
+     <ListView x:Name="Navigation" IsItemClickEnabled="True" ItemClick="SidebarItemClick" SelectionChanged="NavigationChanged" SelectedIndex="0" AutomationProperties.Name="Library views">
       <ListViewItem Tag="Library" AutomationProperties.Name="Library" ToolTipService.ToolTip="Everything in your library"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE8B9;" FontSize="16"/><TextBlock x:Name="NavLibraryText" Text="Library"/></StackPanel></ListViewItem>
       <ListViewItem Tag="Favorites" AutomationProperties.Name="Favorites" ToolTipService.ToolTip="Photos and videos you starred"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE734;" FontSize="16"/><TextBlock x:Name="NavFavoritesText" Text="Favorites"/></StackPanel></ListViewItem>
       <ListViewItem Tag="Memories" AutomationProperties.Name="Memories" ToolTipService.ToolTip="Taken on this day in past years"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE787;" FontSize="16"/><TextBlock x:Name="NavMemoriesText" Text="Memories"/></StackPanel></ListViewItem>
@@ -49,7 +46,7 @@
       </Grid>
       <StackPanel x:Name="AlbumsSection">
        <TextBlock x:Name="AlbumsEmpty" Text="No albums yet" FontSize="{StaticResource LumaTextCaption}" Opacity="0.6" Margin="12,4" Visibility="Collapsed"/>
-       <ListView x:Name="AlbumsBox" SelectionChanged="AlbumChanged" ContainerContentChanging="SidebarItemChanging" RightTapped="AlbumRightTapped" AutomationProperties.Name="Albums">
+       <ListView x:Name="AlbumsBox" IsItemClickEnabled="True" ItemClick="SidebarItemClick" SelectionChanged="AlbumChanged" ContainerContentChanging="SidebarItemChanging" RightTapped="AlbumRightTapped" AutomationProperties.Name="Albums">
         <ListView.ItemTemplate><DataTemplate>
          <Grid Background="Transparent" ColumnSpacing="12" AllowDrop="True" DragOver="AlbumDragOver" Drop="AlbumDrop"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <FontIcon Glyph="&#xE93C;" FontSize="16"/><TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="2" Text="{Binding Count}" FontSize="{StaticResource LumaTextCaption}" Opacity="0.6" VerticalAlignment="Center"/>
@@ -61,7 +58,7 @@
       <!-- Smart collections -->
       <Button x:Name="SmartCollectionsHeaderButton" Style="{StaticResource LumaSectionButton}" Margin="0,12,0,0" Click="ToggleSmartCollectionsSection" AutomationProperties.Name="Smart collections section" ToolTipService.ToolTip="Saved searches that update themselves. Save one from the filter bar."><StackPanel Orientation="Horizontal" Spacing="8"><TextBlock x:Name="SmartCollectionsHeaderLabel" Text="Smart collections" FontSize="{StaticResource LumaTextCaption}" FontWeight="SemiBold" Opacity="0.72"/><FontIcon x:Name="SmartCollectionsChevron" Glyph="&#xE70D;" FontSize="10" Opacity="0.6"/></StackPanel></Button>
       <StackPanel x:Name="SmartCollectionsSection" Visibility="Collapsed">
-       <ListView x:Name="SmartCollectionsBox" SelectionChanged="SmartCollectionChanged" ContainerContentChanging="SidebarItemChanging" RightTapped="SmartCollectionRightTapped" AutomationProperties.Name="Smart collections">
+       <ListView x:Name="SmartCollectionsBox" IsItemClickEnabled="True" ItemClick="SidebarItemClick" SelectionChanged="SmartCollectionChanged" ContainerContentChanging="SidebarItemChanging" RightTapped="SmartCollectionRightTapped" AutomationProperties.Name="Smart collections">
         <ListView.ItemTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE945;" FontSize="16"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></StackPanel></DataTemplate></ListView.ItemTemplate>
         <ListView.ContextFlyout><MenuFlyout Closed="SmartCollectionMenuClosed"><MenuFlyoutItem Text="Delete collection…" Click="DeleteSmartCollection"/></MenuFlyout></ListView.ContextFlyout>
        </ListView>
@@ -74,7 +71,7 @@
        <Button x:Name="AddSourceButton" Grid.Column="2" Style="{StaticResource LumaIconButton}" Width="28" Height="28" Click="AddSource" AutomationProperties.Name="Add folder or drive" ToolTipService.ToolTip="Add a folder or drive. Originals stay where they are."><FontIcon Glyph="&#xE710;" FontSize="12"/></Button>
       </Grid>
       <StackPanel x:Name="SourcesSection" Spacing="4">
-       <ListView x:Name="Sources" SelectionChanged="SourceChanged" ContainerContentChanging="SidebarItemChanging" AutomationProperties.Name="Folders and drives">
+       <ListView x:Name="Sources" IsItemClickEnabled="True" ItemClick="SidebarItemClick" SelectionChanged="SourceChanged" ContainerContentChanging="SidebarItemChanging" AutomationProperties.Name="Folders and drives">
         <ListView.ItemTemplate><DataTemplate>
          <Grid ColumnSpacing="12" ToolTipService.ToolTip="{Binding Tooltip}"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <FontIcon Glyph="{Binding Glyph}" FontSize="16"/><TextBlock Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
@@ -116,7 +113,6 @@
      <Button x:Name="CancelButton" Grid.Column="1" Style="{StaticResource LumaIconButton}" Click="CancelScan" Visibility="Collapsed" AutomationProperties.Name="Pause" ToolTipService.ToolTip="Pause safely. Finished work is kept."><FontIcon Glyph="&#xE769;" FontSize="14"/></Button>
     </Grid>
     <ProgressBar x:Name="ImportProgress" AutomationProperties.AutomationId="ImportProgress" AutomationProperties.Name="Import phase progress" Margin="4,0" Visibility="Collapsed"/>
-    <Button Style="{StaticResource LumaNavButton}" Click="StorageSettings" AutomationProperties.Name="Storage &amp; previews" ToolTipService.ToolTip="Check offline previews, repair or rebuild them, and manage space."><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xEDA2;" FontSize="16"/><TextBlock x:Name="NavStorageText" Text="Storage &amp; previews"/></StackPanel></Button>
     <Button Style="{StaticResource LumaNavButton}" Click="Settings" AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE713;" FontSize="16"/><TextBlock x:Name="NavSettingsText" Text="Settings"/></StackPanel></Button>
    </StackPanel></Grid>
   </Border>
@@ -220,7 +216,6 @@
      </StackPanel>
     </ScrollViewer>
     <CalendarDatePicker x:Name="MemoryDate" Visibility="Collapsed" DateChanged="MemoryDateChanged" AutomationProperties.Name="Memory day" PlaceholderText="Choose a day" ToolTipService.ToolTip="Show photos taken on this day in earlier years."/>
-    <InfoBar AutomationProperties.LiveSetting="Assertive" x:Name="Notice" IsOpen="False" IsClosable="True"/>
    </StackPanel>
 
    <!-- Gallery Canvas + Right Details Inspector -->
@@ -230,7 +225,7 @@
     <ProgressBar x:Name="GalleryLoadingBar" IsIndeterminate="True" Height="3" VerticalAlignment="Top" Canvas.ZIndex="15" IsHitTestVisible="False" Visibility="Collapsed"/>
 
     <!-- Uniform Grid View (Default) -->
-    <GridView x:Name="MediaGrid" AutomationProperties.AutomationId="MediaGrid" SelectionMode="Extended" IsSynchronizedWithCurrentItem="False" IsItemClickEnabled="False" DoubleTapped="GridDoubleTapped" SelectionChanged="SelectionChanged" RightTapped="GridRightTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ContainerContentChanging="TileChanging" Loaded="GalleryLoaded" SizeChanged="MediaGrid_SizeChanged" CanDragItems="True" DragItemsStarting="StartDrag" PointerWheelChanged="GalleryWheel">
+    <GridView x:Name="MediaGrid" Padding="0,0,0,72" AutomationProperties.AutomationId="MediaGrid" SelectionMode="Extended" IsSynchronizedWithCurrentItem="False" IsItemClickEnabled="False" DoubleTapped="GridDoubleTapped" SelectionChanged="SelectionChanged" RightTapped="GridRightTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ContainerContentChanging="TileChanging" Loaded="GalleryLoaded" SizeChanged="MediaGrid_SizeChanged" CanDragItems="True" DragItemsStarting="StartDrag" PointerWheelChanged="GalleryWheel">
      <GridView.ItemsPanel><ItemsPanelTemplate><ItemsWrapGrid Orientation="Horizontal"/></ItemsPanelTemplate></GridView.ItemsPanel>
      <GridView.ItemContainerStyle><Style TargetType="GridViewItem" BasedOn="{StaticResource DefaultGridViewItemStyle}"><Setter Property="Margin" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/></Style></GridView.ItemContainerStyle>
      <GridView.GroupStyle><GroupStyle><GroupStyle.HeaderContainerStyle><Style TargetType="GridViewHeaderItem"><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GridViewHeaderItem"><ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/></ControlTemplate></Setter.Value></Setter></Style></GroupStyle.HeaderContainerStyle><GroupStyle.HeaderTemplate><DataTemplate><TextBlock Text="{Binding Key}" FontSize="{StaticResource LumaTextTitle}" FontWeight="SemiBold" CharacterSpacing="-15" Margin="4,16,0,8"/></DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></GridView.GroupStyle>
@@ -277,7 +272,7 @@
     </GridView>
 
     <!-- Adaptive Proportions / Moments Justified Row View -->
-    <ListView x:Name="JustifiedRowsList" Visibility="Collapsed" SelectionMode="None" IsSynchronizedWithCurrentItem="False" Loaded="JustifiedListLoaded" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ContainerContentChanging="JustifiedRowChanging" SizeChanged="JustifiedList_SizeChanged" PointerWheelChanged="GalleryWheel">
+    <ListView x:Name="JustifiedRowsList" Padding="0,0,0,72" Visibility="Collapsed" SelectionMode="None" IsSynchronizedWithCurrentItem="False" Loaded="JustifiedListLoaded" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ContainerContentChanging="JustifiedRowChanging" SizeChanged="JustifiedList_SizeChanged" PointerWheelChanged="GalleryWheel">
      <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/></Style></ListView.ItemContainerStyle>
      <ListView.ItemTemplate><DataTemplate>
       <StackPanel>
@@ -363,39 +358,24 @@
     </Border>
 
     <!-- Collapsible Right Details Inspector -->
-    <Border x:Name="Inspector" Grid.Column="2" Width="252" Padding="14" Margin="10,0,0,0" Visibility="Collapsed" Background="{ThemeResource LumaSidebar}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusLarge}" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,16"><ScrollViewer><StackPanel Spacing="10">
-     <TextBlock Text="File details" FontSize="{StaticResource LumaTextTitle}" FontWeight="SemiBold"/>
-     <StackPanel x:Name="InspectorQuickActions" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
-      <Button Content="Open" Click="OpenSelected" Background="{ThemeResource LumaControl}" Padding="10,5" FontSize="{StaticResource LumaTextCaption}" ToolTipService.ToolTip="Open in your default Windows app (Enter)"/>
-      <Button Content="Explorer" Click="RevealSelected" Background="{ThemeResource LumaControl}" Padding="10,5" FontSize="{StaticResource LumaTextCaption}" ToolTipService.ToolTip="Show file in Windows Explorer"/>
+    <local:DetailsPanel x:Name="Details" Grid.Column="2" Margin="8,0,-8,0" Visibility="Collapsed"/>
+
+    <!-- Floating selection actions -->
+    <Border x:Name="SelectionBar" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,16" Padding="4" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusLarge}" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,24" Visibility="Collapsed">
+     <Border.Resources><Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="{StaticResource LumaRadiusMedium}"/><Setter Property="Padding" Value="12,0"/><Setter Property="Height" Value="36"/></Style></Border.Resources>
+     <StackPanel Orientation="Horizontal">
+      <Button Click="ClearSelection" AutomationProperties.Name="Clear selection" ToolTipService.ToolTip="Clear selection (Esc)"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
+      <TextBlock x:Name="SelectionCount" VerticalAlignment="Center" Margin="4,0,12,0" FontWeight="SemiBold"/>
+      <Button x:Name="FavoriteButton" Click="ToggleFavorite" AutomationProperties.Name="Favorite"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon x:Name="FavoriteIcon" Glyph="&#xE734;" FontSize="16"/><TextBlock x:Name="FavoriteLabel" Text="Favorite"/></StackPanel></Button>
+      <Button Click="AddToAlbum" AutomationProperties.Name="Album" ToolTipService.ToolTip="Add to an album. Files are not moved."><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE93C;" FontSize="16"/><TextBlock x:Name="AlbumActionLabel" Text="Album"/></StackPanel></Button>
+      <Button Click="EditTags" AutomationProperties.Name="Tag" ToolTipService.ToolTip="Add or remove tags"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8EC;" FontSize="16"/><TextBlock x:Name="TagActionLabel" Text="Tag"/></StackPanel></Button>
+      <Button AutomationProperties.Name="Move to recent or folder" ToolTipService.ToolTip="Move originals to another folder"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE8DE;" FontSize="16"/><TextBlock x:Name="MoveActionLabel" Text="Move"/></StackPanel><Button.Flyout><MenuFlyout x:Name="QuickMoveMenu" Opening="QuickMoveMenu_Opening"/></Button.Flyout></Button>
+      <Button Click="DeleteSelected" AutomationProperties.Name="Delete" ToolTipService.ToolTip="Send originals to the Recycle Bin (Del)"><StackPanel Orientation="Horizontal" Spacing="8"><FontIcon Glyph="&#xE74D;" FontSize="16"/><TextBlock x:Name="DeleteActionLabel" Text="Delete"/></StackPanel></Button>
+      <Button AutomationProperties.Name="Selection actions" ToolTipService.ToolTip="More actions"><FontIcon Glyph="&#xE712;" FontSize="16"/><Button.Flyout><MenuFlyout><MenuFlyoutItem Text="Open" Click="OpenSelected"/><MenuFlyoutItem Text="Show in Explorer" Click="RevealSelected"/><MenuFlyoutSeparator/><MenuFlyoutItem Text="Copy" Click="CopySelected" ToolTipService.ToolTip="Copy originals to the Windows clipboard (Ctrl+C)"/><MenuFlyoutItem Text="Cut" Click="CutSelected" ToolTipService.ToolTip="Files move only when pasted (Ctrl+X)"/><MenuFlyoutItem Text="Copy to folder…" Click="CopyToFolder"/><MenuFlyoutItem Text="Move to folder…" Click="MoveToFolder" ToolTipService.ToolTip="Move selected originals into another folder. Review the operation result for skipped files." AutomationProperties.HelpText="Move selected originals into another folder. Review the operation result for skipped files."/><MenuFlyoutItem Text="Rename / Batch rename…" Click="RenameSelected"/><MenuFlyoutItem Text="Copy paths" Click="CopyPath" ToolTipService.ToolTip="Copy full paths of selected originals as text." AutomationProperties.HelpText="Copy full paths of selected originals as text."/><MenuFlyoutItem Text="Select loaded files" Click="SelectLoaded" ToolTipService.ToolTip="Select only the items already loaded in the gallery." AutomationProperties.HelpText="Select only the items already loaded in the gallery."/><MenuFlyoutItem Text="Select all matching results" Click="SelectAllMatching" ToolTipService.ToolTip="Select every result in this filtered view, including unloaded items. Large selections use more memory." AutomationProperties.HelpText="Select every result in this filtered view, including unloaded items. Large selections use more memory."/><MenuFlyoutItem Text="Paste into folder…" Click="PasteSelected" ToolTipService.ToolTip="Choose a destination and paste copied or cut originals (Ctrl+V). Existing filenames are skipped." AutomationProperties.HelpText="Choose a destination and paste copied or cut originals (Ctrl+V). Existing filenames are skipped."/></MenuFlyout></Button.Flyout></Button>
      </StackPanel>
-     <Border Background="{ThemeResource LumaCardSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusMedium}" Padding="10">
-      <TextBlock x:Name="SelectionText" Text="Select media to inspect" TextWrapping="Wrap" FontSize="{StaticResource LumaTextCaption}" LineHeight="18" IsTextSelectionEnabled="True"/>
-     </Border>
-     <Button x:Name="InspectorMapButton" Content="Show on map" Click="ShowSelectedOnMap" Visibility="Collapsed" Background="{ThemeResource LumaControl}" HorizontalAlignment="Stretch"/>
-     <Button x:Name="InspectorPinLocationButton" Content="Pin location…" Click="PinSelectedOnMap" Visibility="Collapsed" Background="{ThemeResource LumaControl}" HorizontalAlignment="Stretch" ToolTipService.ToolTip="Assign catalog-only map coordinates without modifying original files."/>
-     <TextBox x:Name="TagsBox" Header="Tags for selected files" PlaceholderText="Comma-separated tags" MaxLength="1000" ToolTipService.ToolTip="Enter comma-separated tags. Saving replaces tags for the selected files." AutomationProperties.HelpText="Enter comma-separated tags. Saving replaces tags for the selected files."/>
-     <Button Content="Save tags" Click="SaveTags" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" ToolTipService.ToolTip="Save these tags for selected files. Multiple selections replace their existing tags after confirmation." AutomationProperties.HelpText="Save these tags for selected files. Multiple selections replace their existing tags after confirmation."/>
-     <Button Content="Add to album…" Click="AddToAlbum" Background="{ThemeResource LumaControl}" HorizontalAlignment="Stretch" ToolTipService.ToolTip="Add selected media to a virtual album without moving originals." AutomationProperties.HelpText="Add selected media to a virtual album without moving originals."/>
-    </StackPanel></ScrollViewer></Border>
+    </Border>
    </Grid>
 
-   <!-- Action-Triggered Selection Ribbon -->
-   <Border x:Name="SelectionBar" Grid.Row="3" Margin="0,0,0,8" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusLarge}" Padding="10,5" HorizontalAlignment="Left" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,16" Visibility="Collapsed">
-    <StackPanel Orientation="Horizontal" Spacing="4">
-     <TextBlock x:Name="SelectionCount" VerticalAlignment="Center" Margin="4,0,6,0" FontWeight="SemiBold"/>
-     <Button Content="Move to…" AutomationProperties.Name="Move to recent or folder">
-      <Button.Flyout><MenuFlyout x:Name="QuickMoveMenu" Opening="QuickMoveMenu_Opening"/></Button.Flyout>
-     </Button>
-     <Button Content="Copy to…" Click="CopyToFolder" ToolTipService.ToolTip="Copy selected originals into a folder"/>
-     <Button Content="Tags…" Click="FocusInspectorTags" ToolTipService.ToolTip="Open details and edit tags for selected items"/>
-     <Button Content="Copy" Click="CopySelected" ToolTipService.ToolTip="Copy selected original files to the Windows clipboard (Ctrl+C). Reconnect offline sources first." AutomationProperties.HelpText="Copy selected original files to the Windows clipboard (Ctrl+C). Reconnect offline sources first."/>
-     <Button Content="Cut" Click="CutSelected" ToolTipService.ToolTip="Prepare selected originals for moving (Ctrl+X). Files move only when pasted." AutomationProperties.HelpText="Prepare selected originals for moving (Ctrl+X). Files move only when pasted."/>
-     <Button x:Name="FavoriteButton" Content="☆ Favorite" Click="ToggleFavorite" ToolTipService.ToolTip="Add or remove favorites for all selected items." AutomationProperties.HelpText="Add or remove favorites for all selected items."/>
-     <Button Content="Delete" Click="DeleteSelected" ToolTipService.ToolTip="Send selected originals to Windows Recycle Bin after confirmation (Del)" AutomationProperties.HelpText="Send selected originals to Windows Recycle Bin after confirmation (Del)"/>
-     <Button Content="More" AutomationProperties.Name="Selection actions"><Button.Flyout><MenuFlyout><MenuFlyoutItem Text="Move to folder…" Click="MoveToFolder" ToolTipService.ToolTip="Move selected originals into another folder. Review the operation result for skipped files." AutomationProperties.HelpText="Move selected originals into another folder. Review the operation result for skipped files."/><MenuFlyoutItem Text="Rename / Batch rename…" Click="RenameSelected"/><MenuFlyoutItem Text="Add to album…" Click="AddToAlbum" ToolTipService.ToolTip="Add selected media to a virtual album without moving originals." AutomationProperties.HelpText="Add selected media to a virtual album without moving originals."/><MenuFlyoutItem Text="Copy paths" Click="CopyPath" ToolTipService.ToolTip="Copy full paths of selected originals as text." AutomationProperties.HelpText="Copy full paths of selected originals as text."/><MenuFlyoutItem Text="Select loaded files" Click="SelectLoaded" ToolTipService.ToolTip="Select only the items already loaded in the gallery." AutomationProperties.HelpText="Select only the items already loaded in the gallery."/><MenuFlyoutItem Text="Select all matching results" Click="SelectAllMatching" ToolTipService.ToolTip="Select every result in this filtered view, including unloaded items. Large selections use more memory." AutomationProperties.HelpText="Select every result in this filtered view, including unloaded items. Large selections use more memory."/><MenuFlyoutItem Text="Clear selection" Click="ClearSelection" ToolTipService.ToolTip="Deselect all files without changing filters." AutomationProperties.HelpText="Deselect all files without changing filters."/><MenuFlyoutItem Text="Paste into folder…" Click="PasteSelected" ToolTipService.ToolTip="Choose a destination and paste copied or cut originals (Ctrl+V). Existing filenames are skipped." AutomationProperties.HelpText="Choose a destination and paste copied or cut originals (Ctrl+V). Existing filenames are skipped."/></MenuFlyout></Button.Flyout></Button>
-    </StackPanel>
-   </Border>
 
   </Grid>
 
@@ -407,8 +387,8 @@
    <Grid Padding="14,8" Background="{ThemeResource LumaSidebar}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="0,0,0,1" ColumnSpacing="10">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-     <Button Content="← Back to gallery" Click="CloseMapView" Background="{ThemeResource LumaControl}"/>
-     <TextBlock Text="Photo Map" FontSize="{StaticResource LumaTextTitle}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <Button Style="{StaticResource LumaIconButton}" Click="CloseMapView" AutomationProperties.Name="Back to gallery" ToolTipService.ToolTip="Back to gallery (Esc)"><FontIcon Glyph="&#xE72B;" FontSize="16"/></Button>
+     <TextBlock Text="Map" FontSize="{StaticResource LumaTextTitle}" FontWeight="SemiBold" VerticalAlignment="Center"/>
      <Button x:Name="MapSummaryPill" Click="MapSummaryPillClicked" Background="{ThemeResource LumaControl}" CornerRadius="{StaticResource LumaRadiusLarge}" Padding="10,4" VerticalAlignment="Center" ToolTipService.ToolTip="Click to view visited places and coordinates">
       <TextBlock x:Name="MapSummaryText" Text="0 mapped" FontSize="{StaticResource LumaTextCaption}" Opacity="0.88"/>
      </Button>
@@ -421,6 +401,7 @@
      </Border>
     </StackPanel>
 
+    <TextBox x:Name="MapSearchBox" Grid.Column="1" PlaceholderText="Search places, cameras or files" MaxWidth="360" VerticalAlignment="Center" TextChanged="MapSearchTextChanged" AutomationProperties.Name="Search map"/>
     <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
       <Button x:Name="MapActiveFilterChip" Content="Filters active ✕" Click="MapResetFiltersClicked" Visibility="Collapsed" Background="{ThemeResource LumaControl}" CornerRadius="{StaticResource LumaRadiusLarge}" Padding="10,4" FontSize="{StaticResource LumaTextCaption}" ToolTipService.ToolTip="Clear active map filters"/>
@@ -452,18 +433,23 @@
           <ComboBox x:Name="MapOriginFilter" Header="Pin source" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="MapComboFilterChanged" FontSize="{StaticResource LumaTextCaption}">
            <x:String>All pins</x:String><x:String>EXIF &amp; Video</x:String><x:String>Manual pins</x:String>
           </ComboBox>
-          <TextBox x:Name="MapSearchBox" Header="Search place, camera, or file" PlaceholderText="Tokyo, Pixel, DSC..." TextChanged="MapSearchTextChanged" FontSize="{StaticResource LumaTextCaption}"/>
           <CheckBox x:Name="MapMatchGalleryToggle" Content="Match current gallery filters" Checked="MapFilterChanged" Unchecked="MapFilterChanged" FontSize="{StaticResource LumaTextCaption}"/>
           <Button x:Name="MapResetFiltersBtn" Content="Clear map filters" Click="MapResetFiltersClicked" HorizontalAlignment="Stretch"/>
          </StackPanel>
         </Flyout>
        </Button.Flyout>
       </Button>
-      <ToggleButton x:Name="MapDrawerToggle" Content="Locations" IsChecked="False" Checked="MapChromeToggled" Unchecked="MapChromeToggled" Background="{ThemeResource LumaControl}" ToolTipService.ToolTip="Show or hide visited places, clusters, and unlocated media."/>
-      <ToggleButton x:Name="MapStripToggle" Content="Filmstrip" IsChecked="False" Checked="MapChromeToggled" Unchecked="MapChromeToggled" Background="{ThemeResource LumaControl}" ToolTipService.ToolTip="Show or hide photos visible in the current map view."/>
-      <ToggleButton x:Name="MapPinModeToggle" Content="Pin mode" Checked="MapPinModeToggled" Unchecked="MapPinModeToggled" Background="{ThemeResource LumaControl}" ToolTipService.ToolTip="Click anywhere on the map to assign catalog-only coordinates."/>
-      <Button x:Name="MapScanGpsButton" Content="Scan GPS" Click="TriggerMapBackfill" Background="{ThemeResource LumaControl}" ToolTipService.ToolTip="Check connected sources for uncached GPS, video ISO-6709, or XMP location tags. Checked files remain cached."/>
-      <Button x:Name="MapToggleModeButton" Content="Load online map (this session)" Click="ToggleMapModeClicked" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Toggle between local offline coordinate canvas and opt-in OpenStreetMap tiles for this session."/>
+      <Button Style="{StaticResource LumaIconButton}" AutomationProperties.Name="Map options" ToolTipService.ToolTip="More">
+       <FontIcon Glyph="&#xE712;" FontSize="16"/>
+       <Button.Flyout><MenuFlyout Placement="BottomEdgeAlignedRight">
+        <ToggleMenuFlyoutItem x:Name="MapDrawerToggle" Text="Locations list"/>
+        <ToggleMenuFlyoutItem x:Name="MapStripToggle" Text="Filmstrip"/>
+        <ToggleMenuFlyoutItem x:Name="MapPinModeToggle" Text="Pin mode" ToolTipService.ToolTip="Click the map to set a location in Luma only."/>
+        <MenuFlyoutSeparator/>
+        <MenuFlyoutItem x:Name="MapScanGpsButton" Text="Scan GPS" Click="TriggerMapBackfill" ToolTipService.ToolTip="Look for locations in connected photos and videos."/>
+        <MenuFlyoutItem x:Name="MapToggleModeButton" Text="Load online map (this session)" Click="ToggleMapModeClicked"/>
+       </MenuFlyout></Button.Flyout>
+      </Button>
      </StackPanel>
     </ScrollViewer>
    </Grid>
@@ -644,6 +630,8 @@
     </Grid>
    </Border>
   </Grid>
+  <local:PageView x:Name="Pages" Grid.Column="1" Visibility="Collapsed"/>
+  <InfoBar x:Name="Notice" Grid.ColumnSpan="2" AutomationProperties.LiveSetting="Assertive" HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="640" Margin="16,0,16,72" IsOpen="False" IsClosable="True"/>
   <!-- Routine confirmations: brief, never shifts the gallery. Errors use Notice instead. -->
   <Border x:Name="Toast" Grid.ColumnSpan="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="560" Margin="16,0,16,72" Padding="16,10" CornerRadius="{StaticResource LumaRadiusMedium}" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,24" Visibility="Collapsed" PointerEntered="ToastPointerEntered" PointerExited="ToastPointerExited">
    <TextBlock x:Name="ToastText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

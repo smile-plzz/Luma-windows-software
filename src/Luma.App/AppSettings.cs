@@ -4,6 +4,7 @@ namespace Luma.App;
 
 public sealed class AppSettings
 {
+    public const string Version = "0.7.0";
     public bool RememberPlace { get; set; } = true;
     public BrowsePlace? Place { get; set; }
     public int SortIndex { get; set; } = 4;

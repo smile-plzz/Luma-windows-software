@@ -33,6 +33,7 @@ public sealed partial class MainWindow
     {
         if (!ready || restoringPlace) return;
         if (SmartCollectionsBox.SelectedItem is not SmartCollection sc) return;
+        ClosePages();
         PushNavigationHistory();
         ready = false;
         try
@@ -101,6 +102,7 @@ public sealed partial class MainWindow
     private async void AlbumChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!ready || restoringPlace) return;
+        ClosePages();
         // Ctrl+click clears a list selection; treat that as going back to the library.
         if (AlbumsBox.SelectedItem is not Album album) { Navigation.SelectedIndex = 0; return; }
         PushNavigationHistory();
