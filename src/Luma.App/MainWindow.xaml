@@ -88,9 +88,9 @@
          </ScrollViewer>
          <Button Grid.Column="1" Style="{StaticResource LumaIconButton}" Width="28" Height="28" Click="ParentFolder" AutomationProperties.Name="Up to parent folder" ToolTipService.ToolTip="Up one folder"><FontIcon Glyph="&#xE74A;" FontSize="12"/></Button>
         </Grid>
-        <TextBox x:Name="FolderFilter" Visibility="Collapsed" TextChanged="SearchChanged"/>
+        <TextBox x:Name="FolderFilter" Visibility="Collapsed"/>
         <TextBlock x:Name="FolderHint" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap" Opacity="0.6" Margin="4,0"/>
-        <ListView x:Name="FolderList" MaxHeight="240" SelectionMode="Single" SelectionChanged="FolderSelected" RightTapped="FolderRightTapped" AutomationProperties.Name="Cached folders" AllowDrop="True" DragOver="FolderDragOver" Drop="FolderDrop">
+        <ListView x:Name="FolderList" ContainerContentChanging="SidebarItemChanging" MaxHeight="240" SelectionMode="Single" SelectionChanged="FolderSelected" RightTapped="FolderRightTapped" AutomationProperties.Name="Cached folders" AllowDrop="True" DragOver="FolderDragOver" Drop="FolderDrop">
          <ListView.ItemTemplate><DataTemplate><Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/><TextBlock Grid.Column="1" Text="{Binding MediaCount}" FontSize="{StaticResource LumaTextCaption}" Opacity="0.6" VerticalAlignment="Center"/></Grid></DataTemplate></ListView.ItemTemplate>
          <ListView.ContextFlyout><MenuFlyout><MenuFlyoutItem Text="Open folder in Explorer" Click="RevealSelectedFolder"/><MenuFlyoutItem Text="Exclude this folder…" Click="ExcludeSelectedFolder"/></MenuFlyout></ListView.ContextFlyout>
         </ListView>
