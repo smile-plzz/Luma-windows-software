@@ -1,6 +1,6 @@
 # Luma Known Limits
 
-Honest summary of what Luma does today, current boundaries, and platform constraints as of v0.9.0.
+Honest summary of what Luma does today, current boundaries, and platform constraints as of v0.10.0.
 
 ## Platform & Distribution
 - **Windows x64 only:** Requires Windows 10 version 2004 (build 19041) or later, or Windows 11 on `x64`. `ARM64`, macOS, and Linux desktop UI builds are not supported.
@@ -26,6 +26,12 @@ Honest summary of what Luma does today, current boundaries, and platform constra
 - **No silent overwrites:** Copying or moving files into a folder that already contains the same filename skips the conflicting file cleanly rather than overwriting originals.
 - **Collapsed photo stacks:** When **Stack similar photos** is enabled, quick actions (Favorite, Delete, Rename, Move) apply to the collapsed stack's cover item unless you expand the stack first.
 - **Recycle Bin dependency:** Delete operations delegate to Windows Shell Recycle Bin confirmation. Removable FAT32/exFAT drives or network shares where Windows does not support a Recycle Bin display Windows' permanent-delete warning prompt.
+
+## Map Areas, Export & Town Names
+- **Dragging corners with the mouse not confirmed:** Moving corners with the arrow keys works. **Redraw** replaces the shape.
+- **Map filters stay on the map:** **Show in gallery** carries over the shape, the year and the photo or video choice, not the map's folder, favorite or search filters.
+- **Town names are approximate:** They are the nearest town in a bundled offline list (GeoNames, CC BY 4.0), not an address.
+- **Exports need a location:** Items without coordinates are not exported.
 
 ## Privacy & Map Tiles
 - **Offline map default:** Luma never contacts remote map servers on startup, scanning, or map launch. Only clicking **Load online map (this session)** requests public OpenStreetMap tiles in WebView2. Your files and coordinates never upload anywhere.

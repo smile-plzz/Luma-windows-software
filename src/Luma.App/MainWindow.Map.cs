@@ -1,8 +1,5 @@
-using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Luma.Core;
 using Luma.Windows;
@@ -13,9 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
-using Windows.Storage.Streams;
 using Windows.UI;
 
 using Ellipse = Microsoft.UI.Xaml.Shapes.Ellipse;
@@ -49,28 +44,6 @@ public sealed record MapFilterOption(string Label, string? Value)
     public override string ToString() => Label;
 }
 
-public sealed class MapStripItem : INotifyPropertyChanged
-{
-    private BitmapImage? thumbnail;
-    public required GeoMarker Marker { get; init; }
-    public required string Label { get; init; }
-    public required string Tooltip { get; init; }
-    public BitmapImage? Thumbnail
-    {
-        get => thumbnail;
-        set
-        {
-            if (ReferenceEquals(thumbnail, value)) return;
-            thumbnail = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-}
-
 public sealed partial class MainWindow
 {
     private enum MapViewportMode { Preserve, PreserveIfVisible, FitAll, RestoreOrFit }
@@ -100,9 +73,7 @@ public sealed partial class MainWindow
 
     private CancellationTokenSource? mapBackfillCts;
     private bool mapBackfillRunning;
-    private CancellationTokenSource? mapStripThumbCts;
     private CancellationTokenSource? mapSearchDebounceCts;
-    private readonly ObservableCollection<MapStripItem> mapStripItems = new();
 
     private long catalogGeneration = 1;
     private long mapBackfillCleanGeneration = -1;
@@ -140,6 +111,8 @@ public sealed partial class MainWindow
 
     private void SaveMapPreferencesToSettings()
     {
+        // Until the map is opened its controls hold defaults, which must not replace what was saved.
+        if (!mapSettingsAppliedOnce) return;
         settings.MapViewMode = mapViewMode;
         settings.MapCenterLat = Math.Clamp(offlineCenterLat, -85.0, 85.0);
         settings.MapCenterLon = Math.Clamp(offlineCenterLon, -180.0, 180.0);
@@ -213,6 +186,7 @@ public sealed partial class MainWindow
         if (MapDrawerPanel is not null && MapDrawerToggle is not null)
         {
             var showDrawer = MapDrawerToggle.IsChecked == true;
+            if (showDrawer) CloseExport(); // They share the space beside the map.
             var wasDrawer = MapDrawerPanel.Visibility == Visibility.Visible;
             MapDrawerPanel.Visibility = showDrawer ? Visibility.Visible : Visibility.Collapsed;
             if (showDrawer && !wasDrawer) AnimatePanelEntrance(MapDrawerPanel, 18f, 0f, 160);
@@ -296,8 +270,9 @@ public sealed partial class MainWindow
         var mapWasVisible = MapOverlay.Visibility == Visibility.Visible;
         MapOverlay.Visibility = Visibility.Visible;
         if (!mapWasVisible) AnimatePanelEntrance(MapOverlay, 0f, 8f, 160);
-        MapFilmstripList.ItemsSource = mapStripItems;
+        PrepareMapStrip();
         ApplyMapChromeVisibility();
+        UpdateShapeBar();
 
         await PopulateMapFilterDropdownsAsync();
 
@@ -334,7 +309,7 @@ public sealed partial class MainWindow
         try
         {
             var baseScope = MapMatchGalleryToggle.IsChecked == true
-                ? (activeQuery ?? CurrentQuery()) with { HasGpsOnly = false, MapBounds = null, Search = "" }
+                ? (activeQuery ?? CurrentQuery()) with { HasGpsOnly = false, MapBounds = null, Area = null, Search = "" }
                 : new LibraryQuery();
 
             List<MapFilterOption> yearItems;
@@ -402,6 +377,7 @@ public sealed partial class MainWindow
             baseQuery = (activeQuery ?? CurrentQuery()) with
             {
                 MapBounds = null,
+                Area = null,
                 HasGpsOnly = false,
                 FromTicks = null,
                 BeforeTicks = null,
@@ -565,11 +541,10 @@ public sealed partial class MainWindow
         {
             PushMarkersToWebView(preserveViewport: !shouldFit);
         }
-        else if (MapStripToggle?.IsChecked == true)
-        {
-            var visible = GetMarkersInOfflineViewport().Take(24).ToArray();
-            _ = RefreshMapFilmstripAsync(visible);
-        }
+        _ = RefreshMapFilmstripAsync();
+        _ = RefreshAreaCountAsync();
+        _ = RefreshExportCountAsync();
+        RenderDrawLayer();
     }
 
     private VisitedPlaceSummary[] allDrawerPlaces = Array.Empty<VisitedPlaceSummary>();
@@ -944,13 +919,9 @@ public sealed partial class MainWindow
         if (mapFiltersInitializing || MapFilmstripBar is null || MapDrawerPanel is null || MapStripToggle is null || MapDrawerToggle is null) return;
         ApplyMapChromeVisibility();
         SaveMapPreferencesToSettings();
-        if (MapStripToggle.IsChecked == true)
-        {
-            if (mapOnlineConsentGranted && mapWebReady && MapWebHost.Visibility == Visibility.Visible)
-                PushMarkersToWebView(preserveViewport: true);
-            else
-                _ = RefreshMapFilmstripAsync(GetMarkersInOfflineViewport().Take(24).ToArray());
-        }
+        PostToMap(new { type = "setStripOpen", enabled = MapStripToggle.IsChecked == true });
+        _ = RefreshMapFilmstripAsync();
+        ShowMapHighlights();
     }
 
     private void MapSummaryPillClicked(object sender, RoutedEventArgs e)
@@ -1145,22 +1116,33 @@ public sealed partial class MainWindow
         return (worldSize, cx - w / 2.0, cy - h / 2.0);
     }
 
-    private GeoBounds GetOfflineViewportBounds()
+    private GeoBounds GetMapViewBounds()
     {
-        var w = Math.Max(320, OfflineMapCanvas.ActualWidth);
-        var h = Math.Max(200, OfflineMapCanvas.ActualHeight);
+        var (w, h) = MapAreaSize();
         var (scale, ox, oy) = GetOfflineProjection(w, h);
-        var minLon = OfflineWorldMap.NormXToLon(ox / scale);
-        var maxLon = OfflineWorldMap.NormXToLon((ox + w) / scale);
-        var maxLat = OfflineWorldMap.NormYToLat(oy / scale);
-        var minLat = OfflineWorldMap.NormYToLat((oy + h) / scale);
-        return new GeoBounds(minLat, maxLat, minLon, maxLon);
+        // A view wider than the world takes every longitude. Otherwise it may run across 180 degrees.
+        double minLon = -180, maxLon = 180;
+        if (w < scale)
+        {
+            minLon = GeoMath.WrapLongitude(ox / scale * 360 - 180);
+            maxLon = GeoMath.WrapLongitude((ox + w) / scale * 360 - 180);
+        }
+        return new GeoBounds(OfflineWorldMap.NormYToLat((oy + h) / scale), OfflineWorldMap.NormYToLat(oy / scale), minLon, maxLon);
     }
 
     private IEnumerable<GeoMarker> GetMarkersInOfflineViewport()
     {
-        var b = GetOfflineViewportBounds();
-        return currentMapMarkers.Where(m => m.Latitude >= b.MinLat && m.Latitude <= b.MaxLat && m.Longitude >= b.MinLon && m.Longitude <= b.MaxLon);
+        var b = GetMapViewBounds();
+        return currentMapMarkers.Where(m => m.Latitude >= b.MinLat && m.Latitude <= b.MaxLat && (b.MinLon <= b.MaxLon
+            ? m.Longitude >= b.MinLon && m.Longitude <= b.MaxLon
+            : m.Longitude >= b.MinLon || m.Longitude <= b.MaxLon));
+    }
+
+    /// <summary>Screen position of a longitude, on the copy of the world nearest the middle of the view.</summary>
+    private double MarkerX(double lon, double scale, double ox)
+    {
+        var x = OfflineWorldMap.LonToNormX(lon) * scale - ox;
+        return x - scale * Math.Round((x - OfflineMapCanvas.ActualWidth / 2) / scale);
     }
 
     private void RenderOfflineCanvas()
@@ -1187,13 +1169,17 @@ public sealed partial class MainWindow
             if (py < 0 || py > h) continue;
             OfflineMapCanvas.Children.Add(new Line { X1 = 0, Y1 = py, X2 = w, Y2 = py, Stroke = gridBrush, StrokeThickness = 1 });
         }
-        for (int lon = -135; lon <= 135; lon += 45)
+        for (int lon = -180; lon < 180; lon += 45)
         {
-            var px = OfflineWorldMap.LonToNormX(lon) * scale - ox;
+            var px = MarkerX(lon, scale, ox);
             if (px < 0 || px > w) continue;
             OfflineMapCanvas.Children.Add(new Line { X1 = px, Y1 = 0, X2 = px, Y2 = h, Stroke = gridBrush, StrokeThickness = 1 });
         }
 
+        // The world repeats sideways, as it does on the online map.
+        var firstCopy = (int)Math.Floor(ox / scale);
+        var lastCopy = (int)Math.Floor((ox + w) / scale);
+        for (var copy = firstCopy; copy <= lastCopy; copy++)
         foreach (var polyPts in OfflineWorldMap.Landmasses)
         {
             var poly = new Polygon
@@ -1204,7 +1190,7 @@ public sealed partial class MainWindow
             };
             foreach (var (lat, lon) in polyPts)
             {
-                var px = OfflineWorldMap.LonToNormX(lon) * scale - ox;
+                var px = (OfflineWorldMap.LonToNormX(lon) + copy) * scale - ox;
                 var py = OfflineWorldMap.LatToNormY(lat) * scale - oy;
                 poly.Points.Add(new WinPoint(px, py));
             }
@@ -1225,9 +1211,12 @@ public sealed partial class MainWindow
                 StrokeThickness = 2.2,
                 StrokeDashArray = [5, 4]
             };
+            var previousX = MarkerX(ordered[0].Longitude, scale, ox);
             foreach (var m in ordered)
             {
                 var px = OfflineWorldMap.LonToNormX(m.Longitude) * scale - ox;
+                px -= scale * Math.Round((px - previousX) / scale); // The short way round.
+                previousX = px;
                 var py = OfflineWorldMap.LatToNormY(m.Latitude) * scale - oy;
                 var wp = new WinPoint(px, py);
                 glowTrail.Points.Add(wp);
@@ -1240,7 +1229,7 @@ public sealed partial class MainWindow
         var visible = new List<GeoMarker>();
         foreach (var m in currentMapMarkers)
         {
-            var px = OfflineWorldMap.LonToNormX(m.Longitude) * scale - ox;
+            var px = MarkerX(m.Longitude, scale, ox);
             var py = OfflineWorldMap.LatToNormY(m.Latitude) * scale - oy;
             if (px < -40 || px > w + 40 || py < -40 || py > h + 40) continue;
             visible.Add(m);
@@ -1266,8 +1255,9 @@ public sealed partial class MainWindow
                 : $"Offline · {visible.Count:N0} in view";
         }
 
-        if (MapStripToggle?.IsChecked == true)
-            _ = RefreshMapFilmstripAsync(visible.Take(24).ToArray());
+        _ = RefreshMapFilmstripAsync();
+        RenderDrawLayer();
+        ViewForExportChanged();
     }
 
     private void RenderOfflineHeatLayer(List<GeoMarker> visible, double scale, double ox, double oy)
@@ -1281,7 +1271,7 @@ public sealed partial class MainWindow
         // 1. Concentric translucent thermal glow circles
         foreach (var cell in heatCells.Take(300))
         {
-            var px = OfflineWorldMap.LonToNormX(cell.CenterLon) * scale - ox;
+            var px = MarkerX(cell.CenterLon, scale, ox);
             var py = OfflineWorldMap.LatToNormY(cell.CenterLat) * scale - oy;
             var ratio = Math.Clamp(cell.Weight / maxWeight, 0.15, 1.0);
             var radius = 20.0 + ratio * 34.0;
@@ -1323,7 +1313,7 @@ public sealed partial class MainWindow
 
         foreach (var cell in heatCells.Take(120))
         {
-            var px = OfflineWorldMap.LonToNormX(cell.CenterLon) * scale - ox;
+            var px = MarkerX(cell.CenterLon, scale, ox);
             var py = OfflineWorldMap.LatToNormY(cell.CenterLat) * scale - oy;
 
             FrameworkElement hotspot;
@@ -1359,6 +1349,8 @@ public sealed partial class MainWindow
                 ? $"{cell.Count:N0} item(s) around {cell.CenterLat:0.00}, {cell.CenterLon:0.00}"
                 : $"{cell.TopLocationName} · {cell.Count:N0} item(s)");
 
+            var reach = Math.Max(cellDeg, 0.001);
+            LinkPoint(hotspot, i => Math.Abs(i.Latitude - cell.CenterLat) <= reach / 2 && Math.Abs(i.Longitude - cell.CenterLon) <= reach / 2);
             hotspot.Tapped += async (_, args) =>
             {
                 if (mapPinMode) return;
@@ -1371,7 +1363,7 @@ public sealed partial class MainWindow
                     PersistOfflineViewport();
                     RenderOfflineCanvas();
                 }
-                else
+                else if (MapStripToggle.IsChecked != true)
                 {
                     await OpenMediaExternallyAsync(cell.SampleMarker.SourceId, cell.SampleMarker.RelativePath);
                 }
@@ -1398,7 +1390,7 @@ public sealed partial class MainWindow
         var placed = new List<(double X, double Y, double W)>();
         foreach (var place in currentVisitedPlaces)
         {
-            var px = OfflineWorldMap.LonToNormX(place.CenterLon) * scale - ox;
+            var px = MarkerX(place.CenterLon, scale, ox);
             var py = OfflineWorldMap.LatToNormY(place.CenterLat) * scale - oy;
             if (px < -100 || px > w + 100 || py < -30 || py > h + 30) continue;
 
@@ -1442,6 +1434,7 @@ public sealed partial class MainWindow
                 Child = row
             };
             ToolTipService.SetToolTip(pill, $"{place.Title}\n{place.Subtitle}");
+            LinkPoint(pill, i => i.Latitude >= place.MinLat && i.Latitude <= place.MaxLat && i.Longitude >= place.MinLon && i.Longitude <= place.MaxLon);
             pill.Tapped += async (_, args) =>
             {
                 if (mapPinMode) return;
@@ -1450,7 +1443,7 @@ public sealed partial class MainWindow
                 {
                     FocusOfflineBounds(place.MinLat, place.MaxLat, place.MinLon, place.MaxLon);
                 }
-                else
+                else if (MapStripToggle.IsChecked != true)
                 {
                     await OpenMediaExternallyAsync(place.Representative.SourceId, place.Representative.RelativePath);
                 }
@@ -1469,7 +1462,7 @@ public sealed partial class MainWindow
         var cells = new Dictionary<(int gx, int gy), List<GeoMarker>>();
         foreach (var m in visible)
         {
-            var px = OfflineWorldMap.LonToNormX(m.Longitude) * scale - ox;
+            var px = MarkerX(m.Longitude, scale, ox);
             var py = OfflineWorldMap.LatToNormY(m.Latitude) * scale - oy;
             var cell = ((int)Math.Floor(px / cellPx), (int)Math.Floor(py / cellPx));
             if (!cells.TryGetValue(cell, out var list)) cells[cell] = list = new List<GeoMarker>();
@@ -1484,8 +1477,9 @@ public sealed partial class MainWindow
         foreach (var list in cells.Values)
         {
             var avgLat = list.Average(x => x.Latitude);
-            var avgLon = list.Average(x => x.Longitude);
-            var px = OfflineWorldMap.LonToNormX(avgLon) * scale - ox;
+            // Average on screen: longitudes either side of 180 degrees do not average as numbers.
+            var px = list.Average(x => MarkerX(x.Longitude, scale, ox));
+            var avgLon = GeoMath.WrapLongitude((px + ox) / scale * 360 - 180);
             var py = OfflineWorldMap.LatToNormY(avgLat) * scale - oy;
             var hasFav = list.Any(x => x.Favorite);
 
@@ -1502,9 +1496,18 @@ public sealed partial class MainWindow
                     BorderThickness = new Thickness(1.5)
                 };
                 ToolTipService.SetToolTip(dot, string.IsNullOrWhiteSpace(m.LocationName) ? m.Name : $"{m.Name}\n{m.LocationName}");
+                bool IsThis(MapItem i) => i.SourceId == m.SourceId && i.RelativePath == m.RelativePath;
+                LinkPoint(dot, IsThis);
                 dot.Tapped += async (_, args) =>
                 {
                     if (mapPinMode) return;
+                    args.Handled = true;
+                    // With the filmstrip open a click finds the picture there; a double-click opens it.
+                    if (MapStripToggle.IsChecked != true) await OpenMediaExternallyAsync(m.SourceId, m.RelativePath);
+                };
+                dot.DoubleTapped += async (_, args) =>
+                {
+                    if (mapPinMode || MapStripToggle.IsChecked != true) return;
                     args.Handled = true;
                     await OpenMediaExternallyAsync(m.SourceId, m.RelativePath);
                 };
@@ -1535,6 +1538,8 @@ public sealed partial class MainWindow
                     }
                 };
                 ToolTipService.SetToolTip(pill, $"{list.Count:N0} items around {avgLat:0.00}, {avgLon:0.00}. Click to zoom in.");
+                var members = list.Select(x => (x.SourceId, x.RelativePath)).ToHashSet();
+                LinkPoint(pill, i => members.Contains((i.SourceId, i.RelativePath)));
                 pill.Tapped += (_, args) =>
                 {
                     if (mapPinMode) return;
@@ -1578,9 +1583,9 @@ public sealed partial class MainWindow
         offlineLastPoint = pt;
 
         var worldSize = 256.0 * Math.Pow(2.0, Math.Clamp(offlineZoom, 1.0, 18.0));
-        var nx = Math.Clamp(OfflineWorldMap.LonToNormX(offlineCenterLon) - (dx / worldSize), 0.0, 1.0);
+        var nx = OfflineWorldMap.LonToNormX(offlineCenterLon) - (dx / worldSize);
         var ny = Math.Clamp(OfflineWorldMap.LatToNormY(offlineCenterLat) - (dy / worldSize), 0.02, 0.98);
-        offlineCenterLon = OfflineWorldMap.NormXToLon(nx);
+        offlineCenterLon = GeoMath.WrapLongitude(nx * 360 - 180);
         offlineCenterLat = OfflineWorldMap.NormYToLat(ny);
         RenderOfflineCanvas();
     }
@@ -1596,7 +1601,7 @@ public sealed partial class MainWindow
         {
             var pt = e.GetCurrentPoint(OfflineMapCanvas).Position;
             var (scale, ox, oy) = GetOfflineProjection(OfflineMapCanvas.ActualWidth, OfflineMapCanvas.ActualHeight);
-            var lon = OfflineWorldMap.NormXToLon((pt.X + ox) / scale);
+            var lon = GeoMath.WrapLongitude((pt.X + ox) / scale * 360 - 180);
             var lat = OfflineWorldMap.NormYToLat((pt.Y + oy) / scale);
             await HandlePickedCoordinateAsync(lat, lon);
         }
@@ -1611,7 +1616,7 @@ public sealed partial class MainWindow
         var pt = props.Position;
 
         var (oldScale, oldOx, oldOy) = GetOfflineProjection(w, h);
-        var focusLon = OfflineWorldMap.NormXToLon((oldOx + pt.X) / oldScale);
+        var focusLon = (oldOx + pt.X) / oldScale * 360 - 180;
         var focusLat = OfflineWorldMap.NormYToLat((oldOy + pt.Y) / oldScale);
 
         offlineZoom = Math.Clamp(delta > 0 ? offlineZoom + 0.65 : offlineZoom - 0.65, 1.2, 18.0);
@@ -1620,7 +1625,7 @@ public sealed partial class MainWindow
         var newFocusY = OfflineWorldMap.LatToNormY(focusLat) * newScale;
         var newCx = newFocusX - (pt.X - w / 2.0);
         var newCy = newFocusY - (pt.Y - h / 2.0);
-        offlineCenterLon = OfflineWorldMap.NormXToLon(newCx / newScale);
+        offlineCenterLon = GeoMath.WrapLongitude(newCx / newScale * 360 - 180);
         offlineCenterLat = OfflineWorldMap.NormYToLat(newCy / newScale);
         PersistOfflineViewport();
         RenderOfflineCanvas();
@@ -1644,72 +1649,19 @@ public sealed partial class MainWindow
 
     private async void OfflineFilterBoundsClicked(object sender, RoutedEventArgs e)
     {
-        activeMapBounds = GetOfflineViewportBounds();
+        activeMapBounds = GetMapViewBounds();
+        activeArea = null;
         PersistOfflineViewport();
         SaveMapPreferencesToSettings();
         MapOverlay.Visibility = Visibility.Collapsed;
         await Guard(Refresh);
     }
 
-    // ---- Filmstrip Viewport Loader ----
-
-    private async Task RefreshMapFilmstripAsync(IReadOnlyList<GeoMarker> visible)
+    private void LinkPoint(FrameworkElement point, Func<MapItem, bool> match)
     {
-        if (MapStripToggle?.IsChecked != true) return;
-        mapStripThumbCts?.Cancel();
-        mapStripThumbCts?.Dispose();
-        mapStripThumbCts = new CancellationTokenSource();
-        var ct = mapStripThumbCts.Token;
-
-        MapFilmstripHeader.Text = visible.Count == 0
-            ? "Visible in map area (0)"
-            : $"Visible in map area ({visible.Count:N0} shown)";
-
-        mapStripItems.Clear();
-        foreach (var m in visible)
-        {
-            var t = new DateTime(m.DateTicks, DateTimeKind.Utc).ToLocalTime().ToString("dd MMM HH:mm");
-            var label = string.IsNullOrWhiteSpace(m.LocationName) ? m.Name : $"{m.Name} · {m.LocationName}";
-            mapStripItems.Add(new MapStripItem
-            {
-                Marker = m,
-                Label = label,
-                Tooltip = $"{m.Name}\n{t}\n{m.Latitude:0.0000}, {m.Longitude:0.0000}\nClick to open in default app"
-            });
-        }
-
-        if (thumbnails is null) return;
-        foreach (var card in mapStripItems.ToArray())
-        {
-            if (ct.IsCancellationRequested) break;
-            try
-            {
-                var libItem = await Task.Run(() => catalog.GetItemAsync(card.Marker.SourceId, card.Marker.RelativePath, ct), ct);
-                if (libItem is null) continue;
-                var bytes = await UseCache(() => thumbnails.GetAsync(libItem.Media, 192, ct));
-                if (bytes is null || ct.IsCancellationRequested) continue;
-
-                using var ms = new InMemoryRandomAccessStream();
-                using (var writer = new DataWriter(ms.GetOutputStreamAt(0)))
-                {
-                    writer.WriteBytes(bytes);
-                    await writer.StoreAsync();
-                    await writer.FlushAsync();
-                }
-                ms.Seek(0);
-                var bmp = new BitmapImage();
-                await bmp.SetSourceAsync(ms);
-                card.Thumbnail = bmp;
-            }
-            catch (OperationCanceledException) { break; }
-            catch { }
-        }
-    }
-
-    private async void MapFilmstripItemClicked(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is not MapStripItem card) return;
-        await OpenMediaExternallyAsync(card.Marker.SourceId, card.Marker.RelativePath);
+        point.PointerEntered += (_, _) => LinkStripItems(match);
+        point.PointerExited += (_, _) => LinkStripItems(null);
+        point.Tapped += (_, _) => { if (!mapPinMode) SelectStripItems(match); };
     }
 
     // ---- Online WebView2 Map ----
@@ -1776,6 +1728,7 @@ public sealed partial class MainWindow
             }
 
             PushMarkersToWebView(preserveViewport: preserveViewport);
+            RenderDrawLayer();
         }
         catch (Exception ex)
         {
@@ -1846,6 +1799,9 @@ public sealed partial class MainWindow
         };
         mapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(payload));
         mapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "setPinMode", enabled = mapPinMode }));
+        mapWebView.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "setStripOpen", enabled = MapStripToggle.IsChecked == true }));
+        PushShapeToWeb();
+        ShowMapHighlights();
 
         if (pendingMapFocus is { } focus)
         {
@@ -1898,6 +1854,7 @@ public sealed partial class MainWindow
                 var minLon = root.GetProperty("minLon").GetDouble();
                 var maxLon = root.GetProperty("maxLon").GetDouble();
                 activeMapBounds = new GeoBounds(minLat, maxLat, minLon, maxLon);
+                activeArea = null;
                 PersistOfflineViewport();
                 SaveMapPreferencesToSettings();
                 MapOverlay.Visibility = Visibility.Collapsed;
@@ -1913,9 +1870,19 @@ public sealed partial class MainWindow
             {
                 settings.MapStyle = stProp.GetString() ?? "";
             }
+            else if (msgType is "hoverPoint" or "selectPoint")
+            {
+                var keys = new HashSet<(string, string)>();
+                if (root.TryGetProperty("keys", out var pointKeys))
+                    foreach (var entry in pointKeys.EnumerateArray())
+                        keys.Add((entry.GetProperty("sourceId").GetString() ?? "", entry.GetProperty("relativePath").GetString() ?? ""));
+                if (msgType == "selectPoint") SelectStripItems(i => keys.Contains((i.SourceId, i.RelativePath)));
+                else LinkStripItems(keys.Count == 0 ? null : i => keys.Contains((i.SourceId, i.RelativePath)));
+            }
             else if (msgType == "escapePressed")
             {
-                if (mapPinMode)
+                if (ExportOpen) CloseExport();
+                else if (mapPinMode)
                 {
                     mapPinMode = false;
                     MapPinModeToggle.IsChecked = false;
@@ -1933,23 +1900,13 @@ public sealed partial class MainWindow
                     root.TryGetProperty("zoom", out var zoomP))
                 {
                     offlineCenterLat = Math.Clamp(latP.GetDouble(), -85.0, 85.0);
-                    offlineCenterLon = Math.Clamp(lonP.GetDouble(), -180.0, 180.0);
+                    offlineCenterLon = GeoMath.WrapLongitude(lonP.GetDouble());
                     offlineZoom = Math.Clamp(zoomP.GetDouble(), 1.2, 18.0);
                     PersistOfflineViewport();
                 }
-
-                if (MapStripToggle?.IsChecked == true && root.TryGetProperty("visibleKeys", out var keysProp))
-                {
-                    var keySet = new HashSet<(string SourceId, string RelativePath)>();
-                    foreach (var entry in keysProp.EnumerateArray())
-                    {
-                        var sid = entry.GetProperty("sourceId").GetString() ?? "";
-                        var rp = entry.GetProperty("relativePath").GetString() ?? "";
-                        keySet.Add((sid, rp));
-                    }
-                    var vis = currentMapMarkers.Where(m => keySet.Contains((m.SourceId, m.RelativePath))).Take(24).ToArray();
-                    await RefreshMapFilmstripAsync(vis);
-                }
+                _ = RefreshMapFilmstripAsync();
+                RenderDrawLayer();
+                ViewForExportChanged();
             }
         }
         catch { }
@@ -1970,6 +1927,7 @@ public sealed partial class MainWindow
         if (sender is FrameworkElement { Tag: VisitedPlaceSummary place })
         {
             activeMapBounds = new GeoBounds(place.MinLat, place.MaxLat, place.MinLon, place.MaxLon);
+            activeArea = null;
             PersistOfflineViewport();
             SaveMapPreferencesToSettings();
             MapOverlay.Visibility = Visibility.Collapsed;
@@ -1996,6 +1954,7 @@ public sealed partial class MainWindow
         if (sender is FrameworkElement { Tag: OfflineGeoCluster cluster } && cluster.MinLat != cluster.MaxLat)
         {
             activeMapBounds = new GeoBounds(cluster.MinLat, cluster.MaxLat, cluster.MinLon, cluster.MaxLon);
+            activeArea = null;
             PersistOfflineViewport();
             SaveMapPreferencesToSettings();
             MapOverlay.Visibility = Visibility.Collapsed;
@@ -2029,8 +1988,19 @@ public sealed partial class MainWindow
     private void CloseMapView(object sender, RoutedEventArgs e)
     {
         mapBackfillCts?.Cancel();
-        mapStripThumbCts?.Cancel();
+        stripCancellation?.Cancel();
+        areaCountCancellation?.Cancel();
         mapSearchDebounceCts?.Cancel();
+        // A shape being edited is kept; one half drawn is dropped.
+        if (drawMode == DrawMode.Edit) FinishShape(drawnArea);
+        else CancelDrawing();
+        CloseExport();
+        // The gallery's chip stands for the shape on the map, so changes made here apply to it.
+        if (activeArea is not null && !Equals(activeArea, drawnArea))
+        {
+            activeArea = drawnArea;
+            _ = Guard(Refresh);
+        }
         SaveMapPreferencesToSettings();
         try { settings.Save(); } catch { }
         mapPinMode = false;

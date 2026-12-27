@@ -42,6 +42,9 @@
   #map.pin-mode { cursor: crosshair; }
   #tiles, #heatCanvas, #trailSvg, #markers { position: absolute; inset: 0; }
   #tiles, #heatCanvas, #trailSvg { pointer-events: none; }
+  #shapeSvg, #highlights { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 45; }
+  .highlight { position: absolute; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #f59e0b; box-sizing: border-box; transform: translate(-50%, -50%); }
+  .highlight.hover { width: 30px; height: 30px; border-width: 4px; }
   #markers { pointer-events: auto; }
 
   .tile { position: absolute; width: 256px; height: 256px; image-rendering: auto; pointer-events: none; transition: opacity 0.16s ease; }
@@ -184,6 +187,8 @@
   <canvas id="heatCanvas"></canvas>
   <svg id="trailSvg"></svg>
   <div id="markers"></div>
+  <svg id="shapeSvg" aria-hidden="true"></svg>
+  <div id="highlights" aria-hidden="true"></div>
   <div class="toolbar">
     <div class="pill-group">
       <button class="btn" id="zoomIn" title="Zoom in">+</button>
@@ -247,8 +252,11 @@
   let state = {
     centerLat: 20, centerLon: 0, zoom: 2,
     markers: [], places: [], viewMode: 'heat', pinMode: false,
-    activeItem: null, activeClusterBounds: null, highlightedKey: null, styleExplicit: false
+    activeItem: null, activeClusterBounds: null, highlightedKey: null, styleExplicit: false,
+    shape: [], highlights: [], stripOpen: false
   };
+  const shapeSvg = document.getElementById('shapeSvg');
+  const highlightsEl = document.getElementById('highlights');
   const tileCache = new Map();
   let viewportTimer = null;
   let lastHeatCanvasW = 0, lastHeatCanvasH = 0;
@@ -308,6 +316,57 @@
     const n = Math.PI - (2 * Math.PI * wy) / (TILE_SIZE * Math.pow(2, z));
     return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
   }
+  // The world repeats sideways: keep longitudes in range and draw on the copy nearest the view.
+  function wrapLon(lon) { return lon - 360 * Math.floor((lon + 180) / 360); }
+  function nearestX(x, z, w) {
+    const world = TILE_SIZE * Math.pow(2, z);
+    return x - world * Math.round((x - w / 2) / world);
+  }
+  function screenX(lon, z, originX, w) { return nearestX(lonToWorldX(lon, z) - originX, z, w); }
+
+  function post(message) {
+    if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(message);
+  }
+  function keysOf(items) {
+    return items.slice(0, 500).filter(Boolean).map(m => ({ sourceId: m.sourceId, relativePath: m.relativePath }));
+  }
+  // Hovering or choosing a point marks the same items in the filmstrip.
+  function linkStrip(element, items) {
+    element.addEventListener('mouseenter', () => { if (state.stripOpen) post({ type: 'hoverPoint', keys: keysOf(items()) }); });
+    element.addEventListener('mouseleave', () => { if (state.stripOpen) post({ type: 'hoverPoint', keys: [] }); });
+    element.addEventListener('click', () => { if (state.stripOpen) post({ type: 'selectPoint', keys: keysOf(items()) }); });
+  }
+
+  function renderOverlays(w, h, originX, originY, z) {
+    const world = TILE_SIZE * Math.pow(2, z);
+    shapeSvg.innerHTML = '';
+    if (state.shape.length > 2) {
+      const xs = state.shape.map(p => lonToWorldX(p.lon, z) - originX);
+      const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
+      const shift = -world * Math.round((middle - w / 2) / world);
+      for (const turn of [-world, 0, world]) {
+        const points = state.shape.map((p, i) => `${(xs[i] + shift + turn).toFixed(1)},${(latToWorldY(p.lat, z) - originY).toFixed(1)}`).join(' ');
+        for (const [stroke, width, fill] of [['rgba(255,255,255,0.86)', '4.5', 'none'], ['#2563eb', '2', 'rgba(59,130,246,0.18)']]) {
+          const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+          polygon.setAttribute('points', points);
+          polygon.setAttribute('stroke', stroke);
+          polygon.setAttribute('stroke-width', width);
+          polygon.setAttribute('stroke-linejoin', 'round');
+          polygon.setAttribute('fill', fill);
+          shapeSvg.appendChild(polygon);
+        }
+      }
+    }
+    highlightsEl.innerHTML = '';
+    for (const p of state.highlights) {
+      const ring = document.createElement('div');
+      ring.className = p.hover ? 'highlight hover' : 'highlight';
+      ring.style.left = `${screenX(p.lon, z, originX, w)}px`;
+      ring.style.top = `${latToWorldY(p.lat, z) - originY}px`;
+      highlightsEl.appendChild(ring);
+    }
+  }
+
   function formatCoord(lat, lon) {
     return `${Math.abs(lat).toFixed(4)} ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(4)} ${lon >= 0 ? 'E' : 'W'}`;
   }
@@ -333,9 +392,11 @@
   }
 
   function getBounds(w, h, cx, cy, z) {
+    // A view wider than the world takes every longitude; otherwise minLon may exceed maxLon.
+    const whole = w >= TILE_SIZE * Math.pow(2, z);
     return {
-      minLon: Math.max(-180, worldXToLon(cx - w / 2, z)),
-      maxLon: Math.min(180, worldXToLon(cx + w / 2, z)),
+      minLon: whole ? -180 : wrapLon(worldXToLon(cx - w / 2, z)),
+      maxLon: whole ? 180 : wrapLon(worldXToLon(cx + w / 2, z)),
       maxLat: Math.min(90, worldYToLat(cy - h / 2, z)),
       minLat: Math.max(-90, worldYToLat(cy + h / 2, z))
     };
@@ -376,7 +437,7 @@
     const bins = new Map();
     let maxCount = 1;
     for (const m of visibleMarkers) {
-      const px = lonToWorldX(m.longitude, z) - originX;
+      const px = screenX(m.longitude, z, originX, w);
       const py = latToWorldY(m.latitude, z) - originY;
       const key = `${Math.floor(px / binPx)}_${Math.floor(py / binPx)}`;
       let b = bins.get(key);
@@ -422,14 +483,14 @@
     const spotPx = z >= 14 ? 22 : 48;
     const spots = new Map();
     for (const m of visibleMarkers) {
-      const px = lonToWorldX(m.longitude, z) - originX;
+      const px = screenX(m.longitude, z, originX, w);
       const py = latToWorldY(m.latitude, z) - originY;
       const key = `${Math.floor(px / spotPx)}_${Math.floor(py / spotPx)}`;
       let s = spots.get(key);
-      if (!s) { s = { items: [], sumLat: 0, sumLon: 0, fav: false, names: new Map() }; spots.set(key, s); }
+      if (!s) { s = { items: [], sumLat: 0, sumX: 0, fav: false, names: new Map() }; spots.set(key, s); }
       s.items.push(m);
       s.sumLat += m.latitude;
-      s.sumLon += m.longitude;
+      s.sumX += px;
       if (m.favorite) s.fav = true;
       if (m.locationName) s.names.set(m.locationName, (s.names.get(m.locationName) || 0) + 1);
     }
@@ -476,12 +537,13 @@
 
     const visibleMarkers = [];
     for (const m of state.markers) {
-      const px = lonToWorldX(m.longitude, z) - originX;
+      const px = screenX(m.longitude, z, originX, w);
       const py = latToWorldY(m.latitude, z) - originY;
       if (px >= -48 && px <= w + 48 && py >= -48 && py <= h + 48) visibleMarkers.push(m);
     }
 
     statusEl.textContent = `${visibleMarkers.length.toLocaleString()} in view`;
+    renderOverlays(w, h, originX, originY, z);
 
     // Heat canvas underlay
     const heatSpots = renderHeatmap(w, h, originX, originY, z, visibleMarkers);
@@ -490,7 +552,14 @@
     trailSvg.innerHTML = '';
     if (state.viewMode === 'trail' && state.markers.length > 1) {
       const ordered = [...state.markers].sort((a, b) => (a.dateTicks || 0) - (b.dateTicks || 0));
-      const pts = ordered.map(m => `${(lonToWorldX(m.longitude, z) - originX).toFixed(1)},${(latToWorldY(m.latitude, z) - originY).toFixed(1)}`);
+      const world = TILE_SIZE * scaleCount;
+      let previousX = screenX(ordered[0].longitude, z, originX, w);
+      const pts = ordered.map(m => {
+        let x = lonToWorldX(m.longitude, z) - originX;
+        x -= world * Math.round((x - previousX) / world); // The short way round.
+        previousX = x;
+        return `${x.toFixed(1)},${(latToWorldY(m.latitude, z) - originY).toFixed(1)}`;
+      });
       trailSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
       const glow = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
       glow.setAttribute('points', pts.join(' '));
@@ -515,8 +584,8 @@
     if (state.viewMode === 'heat') {
       for (const s of heatSpots) {
         const avgLat = s.sumLat / s.items.length;
-        const avgLon = s.sumLon / s.items.length;
-        const px = lonToWorldX(avgLon, z) - originX;
+        const px = s.sumX / s.items.length;
+        const avgLon = wrapLon(worldXToLon(originX + px, z));
         const py = latToWorldY(avgLat, z) - originY;
         const el = document.createElement('div');
         let bestPlace = null, bestCnt = 0;
@@ -535,6 +604,7 @@
         el.style.left = `${px}px`;
         el.style.top = `${py}px`;
         el.title = bestPlace ? `${bestPlace} (${s.items.length})` : `${s.items.length} item(s)`;
+        linkStrip(el, () => s.items);
         el.addEventListener('click', (e) => {
           e.stopPropagation();
           if (s.items.length > 1 && state.zoom < 13) {
@@ -556,7 +626,7 @@
     if (state.viewMode === 'places') {
       const placedBoxes = [];
       for (const p of state.places) {
-        const px = lonToWorldX(p.centerLon, z) - originX;
+        const px = screenX(p.centerLon, z, originX, w);
         const py = latToWorldY(p.centerLat, z) - originY;
         if (px < -120 || px > w + 120 || py < -40 || py > h + 40) continue;
         const estW = Math.min(220, 62 + p.title.length * 6.5);
@@ -583,6 +653,7 @@
         pill.appendChild(labelSpan);
         pill.appendChild(countSpan);
         pill.title = `${p.title}\n${p.subtitle}`;
+        linkStrip(pill, () => state.markers.filter(m => m.latitude >= p.minLat && m.latitude <= p.maxLat && m.longitude >= p.minLon && m.longitude <= p.maxLon));
         pill.addEventListener('click', (e) => {
           e.stopPropagation();
           if (state.zoom < 11) {
@@ -602,21 +673,21 @@
     const cells = new Map();
 
     for (const m of visibleMarkers) {
-      const px = lonToWorldX(m.longitude, z) - originX;
+      const px = screenX(m.longitude, z, originX, w);
       const py = latToWorldY(m.latitude, z) - originY;
       const key = `${Math.floor(px / cellSize)}_${Math.floor(py / cellSize)}`;
       let c = cells.get(key);
-      if (!c) { c = { items: [], sumLat: 0, sumLon: 0, fav: false }; cells.set(key, c); }
+      if (!c) { c = { items: [], sumLat: 0, sumX: 0, fav: false }; cells.set(key, c); }
       c.items.push(m);
       c.sumLat += m.latitude;
-      c.sumLon += m.longitude;
+      c.sumX += px;
       if (m.favorite) c.fav = true;
     }
 
     for (const c of cells.values()) {
       const avgLat = c.sumLat / c.items.length;
-      const avgLon = c.sumLon / c.items.length;
-      const px = lonToWorldX(avgLon, z) - originX;
+      const px = c.sumX / c.items.length;
+      const avgLon = wrapLon(worldXToLon(originX + px, z));
       const py = latToWorldY(avgLat, z) - originY;
 
       if (c.items.length === 1) {
@@ -633,6 +704,7 @@
         pin.title = m.locationName ? `${m.name} (${m.locationName})` : m.name;
         pin.textContent = m.favorite ? '★' : (m.kind === 'video' ? '▶' : '');
         pin.addEventListener('click', (e) => { e.stopPropagation(); showClusterPopup(m, [m], px, py); });
+        linkStrip(pin, () => [m]);
         markersEl.appendChild(pin);
       } else {
         const el = document.createElement('div');
@@ -640,6 +712,7 @@
         el.style.left = `${px}px`;
         el.style.top = `${py}px`;
         el.textContent = c.items.length > 999 ? `${Math.round(c.items.length / 1000)}k` : String(c.items.length);
+        linkStrip(el, () => c.items);
         el.addEventListener('click', (e) => {
           e.stopPropagation();
           if (state.zoom < MAX_ZOOM - 1) {
@@ -755,7 +828,7 @@
     lastY = e.clientY;
     const cx = lonToWorldX(state.centerLon, state.zoom) - dx;
     const cy = latToWorldY(state.centerLat, state.zoom) - dy;
-    state.centerLon = Math.max(-180, Math.min(180, worldXToLon(cx, state.zoom)));
+    state.centerLon = wrapLon(worldXToLon(cx, state.zoom));
     state.centerLat = Math.max(-85, Math.min(85, worldYToLat(cy, state.zoom)));
     render();
   });
@@ -767,7 +840,7 @@
       const wx = lonToWorldX(state.centerLon, state.zoom) - w / 2 + (e.clientX - rect.left);
       const wy = latToWorldY(state.centerLat, state.zoom) - h / 2 + (e.clientY - rect.top);
       const lat = Math.max(-85, Math.min(85, worldYToLat(wy, state.zoom)));
-      const lon = Math.max(-180, Math.min(180, worldXToLon(wx, state.zoom)));
+      const lon = wrapLon(worldXToLon(wx, state.zoom));
       if (window.chrome && window.chrome.webview) {
         window.chrome.webview.postMessage({ type: 'pickedCoord', lat, lon });
       }
@@ -796,7 +869,7 @@
     const newFocusWy = latToWorldY(focusLat, nextZoom);
     const newCx = newFocusWx - (mx - w / 2);
     const newCy = newFocusWy - (my - h / 2);
-    state.centerLon = Math.max(-180, Math.min(180, worldXToLon(newCx, nextZoom)));
+    state.centerLon = wrapLon(worldXToLon(newCx, nextZoom));
     state.centerLat = Math.max(-85, Math.min(85, worldYToLat(newCy, nextZoom)));
     render();
   }, { passive: false });
@@ -848,7 +921,7 @@
         if (msg.viewMode) state.viewMode = msg.viewMode;
         if (msg.preserveViewport && typeof msg.centerLat === 'number' && typeof msg.centerLon === 'number' && typeof msg.zoom === 'number') {
           state.centerLat = Math.max(-85, Math.min(85, msg.centerLat));
-          state.centerLon = Math.max(-180, Math.min(180, msg.centerLon));
+          state.centerLon = wrapLon(msg.centerLon);
           state.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(msg.zoom)));
           render();
         } else {
@@ -879,6 +952,21 @@
         fitBounds(msg.minLat, msg.maxLat, msg.minLon, msg.maxLon);
       } else if (msg.type === 'fitAll') {
         fitAll();
+      } else if (msg.type === 'setView') {
+        state.centerLat = Math.max(-85, Math.min(85, msg.centerLat));
+        state.centerLon = wrapLon(msg.centerLon);
+        state.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(msg.zoom)));
+        hidePopup();
+        render();
+      } else if (msg.type === 'setShape') {
+        state.shape = msg.points || [];
+        render();
+      } else if (msg.type === 'highlight') {
+        state.highlights = msg.points || [];
+        const rect = { w: mapEl.clientWidth || 800, h: mapEl.clientHeight || 600 };
+        renderOverlays(rect.w, rect.h, lonToWorldX(state.centerLon, state.zoom) - rect.w / 2, latToWorldY(state.centerLat, state.zoom) - rect.h / 2, state.zoom);
+      } else if (msg.type === 'setStripOpen') {
+        state.stripOpen = !!msg.enabled;
       }
     });
   }

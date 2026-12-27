@@ -327,6 +327,7 @@ public sealed partial class MainWindow
         body.Children.Add(SettingRow("\uE946", $"Luma {AppSettings.Version}", "Your memories, calmly organized. Windows portable app, unsigned.", null));
         body.Children.Add(ActionRow("\uE896", "Updates", "Opens the releases page in your browser.", "Check for updates on GitHub", () => { OpenLink("https://github.com/smile-plzz/Luma-windows-software/releases/latest"); return Task.CompletedTask; }));
         body.Children.Add(ActionRow("\uED15", "Feedback", "Opens a GitHub issue for you to review before sending.", "Send feedback / Report a problem…", OpenFeedbackIssue));
+        body.Children.Add(SettingRow("\uE707", "Town names", "From GeoNames (geonames.org), CC BY 4.0. Stored inside Luma and looked up on this PC.", null));
         return Task.CompletedTask;
     }
 

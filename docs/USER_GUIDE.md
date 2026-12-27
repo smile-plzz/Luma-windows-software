@@ -42,6 +42,10 @@ Luma lets you browse photos and videos stored across your PC folders and externa
 
 - **Automatic updates:** Folders on internal drives update by themselves a few seconds after files change. Turn this off in **Settings, Library**. External drives are never watched, so they can always be ejected; choose **Refresh** to update them.
 - Luma identifies drives by Windows Volume GUID and serial fingerprint, not only drive letter. Replugging an archive HDD as `F:` instead of `D:` reconnects your existing library, tags, favorites, albums, and thumbnails in place.
+- **Draw an area:** **Draw** on the map, then **Rectangle** or **Freehand**. Keyboard: arrows move a crosshair, `Enter` adds a corner or point, `Backspace` removes one, `Esc` cancels. **Show in gallery** opens Library with only that shape, together with your other filters. Click **Drawn area** in the filter row to edit it, or the `×` beside it to remove it.
+- **Export:** **Export** on the map. Choose when and where, check the count, pick CSV, GeoJSON or KML and a folder. **Also copy photos and videos** copies the matching files into a second folder without changing the originals. Only items with a location are exported. When a file has no date taken, its file date is used and the CSV says so.
+- **Filmstrip:** turn it on from the `…` menu on the map. It lists what is in view, or in the drawn area, grouped by **Day** or **Place**. Scroll with the wheel, arrow keys or by dragging. `Ctrl` or `Shift` selects several for **Export selected**. `Enter` or double-click opens.
+- **Town names:** the nearest town comes from [GeoNames](https://www.geonames.org) data (CC BY 4.0) stored inside Luma. Nothing is looked up online.
 - **What works offline (drive unplugged):** Browsing metadata, search, filters, Memories, Map overview, viewing prepared thumbnails, and editing Favorites, tags, virtual albums, and manual map pins.
 - **What requires connecting the drive:** Opening full originals, showing in Explorer, copying, moving, renaming, undoing past moves back to that drive, deleting, and generating missing previews.
 

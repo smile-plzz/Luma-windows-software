@@ -4,7 +4,7 @@ namespace Luma.App;
 
 public sealed class AppSettings
 {
-    public const string Version = "0.9.0";
+    public const string Version = "0.10.0";
     public bool RememberPlace { get; set; } = true;
     public bool WatchFolders { get; set; } = true;
     public bool WelcomeSeen { get; set; }
@@ -53,6 +53,8 @@ public sealed class AppSettings
     public double MapZoom { get; set; } = 2.0;
     public bool MapShowLocations { get; set; }
     public bool MapShowFilmstrip { get; set; }
+    public double MapStripHeight { get; set; } = 240;
+    public bool MapStripByPlace { get; set; }
     public bool MapConsentNoticeDismissed { get; set; }
     public bool MapMatchGalleryFilters { get; set; }
     public string? MapKind { get; set; }
@@ -128,6 +130,7 @@ public sealed class AppSettings
         if (!double.IsFinite(settings.MapCenterLon)) settings.MapCenterLon = 0.0;
         settings.MapCenterLat = Math.Clamp(settings.MapCenterLat, -85.0, 85.0);
         settings.MapCenterLon = Math.Clamp(settings.MapCenterLon, -180.0, 180.0);
+        settings.MapStripHeight = double.IsFinite(settings.MapStripHeight) ? Math.Clamp(settings.MapStripHeight, 180, 400) : 240;
         if (!double.IsFinite(settings.MapZoom)) settings.MapZoom = 2.0;
         settings.MapZoom = Math.Clamp(settings.MapZoom, 1.0, 18.0);
         if (settings.MapKind is not (null or "photo" or "video"))
