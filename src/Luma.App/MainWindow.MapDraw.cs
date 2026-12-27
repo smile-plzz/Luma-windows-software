@@ -586,16 +586,22 @@ public sealed partial class MainWindow
     private async Task ShowAreaInGalleryAsync()
     {
         if (drawnArea is null) return;
-        activeArea = drawnArea;
-        activeMapBounds = null;
         var year = (MapYearFilter?.SelectedItem as MapFilterOption)?.Value;
         var kind = mapSelectedKind;
         PersistOfflineViewport();
         SaveMapPreferencesToSettings();
 
+        PushNavigationHistory();
         restoringPlace = true;
+        ready = false;
         try
         {
+            // The map covers the whole library, so the area is shown there, not inside Favorites, an album or a folder.
+            LeaveScopes();
+            Navigation.SelectedIndex = 0; MemoryDate.Visibility = Visibility.Collapsed;
+            // Set after leaving the scopes: leaving a smart collection clears the filters.
+            activeArea = drawnArea;
+            activeMapBounds = null;
             if (kind is not null) SetKind(kind);
             // The year token uses the date taken, the same rule as the map, whatever the sort order is.
             if (year is not null)
@@ -604,7 +610,7 @@ public sealed partial class MainWindow
                 SearchBox.Text = string.Join(' ', other.Append("year:" + year));
             }
         }
-        finally { restoringPlace = false; }
+        finally { restoringPlace = false; ready = true; }
         CloseMapView(this, new RoutedEventArgs());
         await Guard(Refresh);
     }

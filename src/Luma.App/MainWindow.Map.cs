@@ -111,6 +111,8 @@ public sealed partial class MainWindow
 
     private void SaveMapPreferencesToSettings()
     {
+        // Until the map is opened its controls hold defaults, which must not replace what was saved.
+        if (!mapSettingsAppliedOnce) return;
         settings.MapViewMode = mapViewMode;
         settings.MapCenterLat = Math.Clamp(offlineCenterLat, -85.0, 85.0);
         settings.MapCenterLon = Math.Clamp(offlineCenterLon, -180.0, 180.0);
