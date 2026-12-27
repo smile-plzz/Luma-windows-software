@@ -11,6 +11,9 @@ public interface ISourceResolver
 public interface IThumbnailGenerator
 {
     Task<byte[]?> GenerateAsync(string path, int pixels, CancellationToken ct);
+
+    /// <summary>False only when nothing installed on this PC can read files with this extension.</summary>
+    bool CanDecode(string extension) => true;
 }
 
 public sealed class ThumbnailService(ThumbnailCache cache, ISourceResolver sources, IThumbnailGenerator generator)
@@ -18,6 +21,10 @@ public sealed class ThumbnailService(ThumbnailCache cache, ISourceResolver sourc
     // Bounded multi-worker decoder pool tuned to CPU core count for parallel throughput
     private readonly SemaphoreSlim generationGate = new(Math.Clamp(Environment.ProcessorCount - 1, 2, 6));
     private readonly ConcurrentDictionary<string, bool> missingCodecs = new(StringComparer.OrdinalIgnoreCase);
+
+    // These formats need an extension from the Microsoft Store on some PCs.
+    private static readonly HashSet<string> OptionalCodecs = new(StringComparer.OrdinalIgnoreCase)
+        { ".heic", ".heif", ".cr2", ".cr3", ".nef", ".arw" };
 
     public bool IsCodecMissing(string extension) => missingCodecs.ContainsKey(extension);
     public void ResetCodecCache() => missingCodecs.Clear();
@@ -28,11 +35,11 @@ public sealed class ThumbnailService(ThumbnailCache cache, ISourceResolver sourc
     public async Task<byte[]?> GetAsync(CachedMedia media, int pixels = 256, CancellationToken ct = default, bool allowEviction = true, bool forceRefresh = false)
     {
         var ext = Path.GetExtension(media.RelativePath);
-        if (missingCodecs.ContainsKey(ext)) return null;
-
         var key = ThumbnailCache.Key(media, pixels);
         var cached = forceRefresh ? null : await cache.ReadAsync(key, ct);
         if (cached is not null) return cached; // Offline browsing never probes the removable drive on a hit.
+        // A saved preview needs no codec, so this check comes after reading it.
+        if (missingCodecs.ContainsKey(ext)) return null;
 
         await generationGate.WaitAsync(ct);
         try
@@ -51,15 +58,10 @@ public sealed class ThumbnailService(ThumbnailCache cache, ISourceResolver sourc
                 // An unplug, overwrite, or mount change during generation must not poison the cache.
                 if (bytes is null || bytes.Length == 0 || bytes.Length > cache.MaxEntryBytes || sources.ResolveRoot(media.SourceId) != root || !Matches(path, media))
                 {
-                    if (bytes is null && (ext.Equals(".heic", StringComparison.OrdinalIgnoreCase) ||
-                                          ext.Equals(".heif", StringComparison.OrdinalIgnoreCase) ||
-                                          ext.Equals(".cr2", StringComparison.OrdinalIgnoreCase) ||
-                                          ext.Equals(".cr3", StringComparison.OrdinalIgnoreCase) ||
-                                          ext.Equals(".nef", StringComparison.OrdinalIgnoreCase) ||
-                                          ext.Equals(".arw", StringComparison.OrdinalIgnoreCase)))
-                    {
+                    // One unreadable file says nothing about the others. Skip the whole
+                    // format only when this PC has no decoder for it.
+                    if (bytes is null && OptionalCodecs.Contains(ext) && !generator.CanDecode(ext))
                         missingCodecs.TryAdd(ext, true);
-                    }
                     return null;
                 }
 

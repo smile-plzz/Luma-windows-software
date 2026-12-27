@@ -3,6 +3,11 @@
 All notable changes to Luma are documented in this file.
 The format is based on Keep a Changelog. Plain language, no em-dashes.
 
+## [Unreleased]
+
+### Fixed
+- One unreadable HEIC or camera RAW file left every picture of that type blank until Luma was restarted, including ones with a saved preview.
+
 ## [0.9.0] - 2026-12-23
 
 ### Added

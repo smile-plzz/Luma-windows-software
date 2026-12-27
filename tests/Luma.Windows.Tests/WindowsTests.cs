@@ -106,6 +106,21 @@ public sealed class WindowsTests
     }
 
     [Fact]
+    public async Task OneBrokenHeicDoesNotCountAsAMissingCodec()
+    {
+        var generator = new WindowsThumbnailGenerator();
+        Assert.True(generator.CanDecode(".jpg"));
+        Assert.True(generator.CanDecode(".JPG"));
+        Assert.False(generator.CanDecode(".not-a-picture"));
+
+        // The start of a macOS "._" file: it has a picture's name and is not a picture.
+        var path = Path.Combine(Path.GetTempPath(), "._Luma-" + Guid.NewGuid() + ".heic");
+        File.WriteAllBytes(path, [0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00]);
+        try { Assert.Null(await generator.GenerateAsync(path, 256, CancellationToken.None)); }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void IdentityIsStableAndFoldersOnSameVolumeAreDistinct()
     {
         var root = Path.Combine(Path.GetTempPath(), "Luma-win-" + Guid.NewGuid());
