@@ -3,7 +3,7 @@
 All notable changes to Luma are documented in this file.
 The format is based on Keep a Changelog. Plain language, no em-dashes.
 
-## [Unreleased]
+## [0.10.0] - 2026-12-27
 
 ### Added
 - Draw a rectangle or a freehand shape on the map, then show only those pictures in the gallery. The shape stays as a filter you can edit, redraw or remove.
@@ -18,6 +18,7 @@ The format is based on Keep a Changelog. Plain language, no em-dashes.
 
 ### Fixed
 - One unreadable HEIC or camera RAW file left every picture of that type blank until Luma was restarted, including ones with a saved preview.
+- The filmstrip, map view and map position could be reset after restarting Luma.
 
 ## [0.9.0] - 2026-12-23
 
