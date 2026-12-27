@@ -20,7 +20,8 @@ public sealed class StripMetrics : INotifyPropertyChanged
 {
     private double imageHeight = 110;
     public double ImageHeight => imageHeight;
-    public double Width => Math.Round(imageHeight * 4 / 3);
+    // Never narrower than the date underneath.
+    public double Width => Math.Max(116, Math.Round(imageHeight * 4 / 3));
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public void Resize(double height)
@@ -381,14 +382,6 @@ public sealed partial class MainWindow
     }
 
     // ---- Scrolling --------------------------------------------------------------------------
-
-    private void StripWheel(object sender, PointerRoutedEventArgs e)
-    {
-        if (Descendant<ScrollViewer>(MapFilmstripList) is not { } scroll) return;
-        var delta = e.GetCurrentPoint(MapFilmstripList).Properties.MouseWheelDelta;
-        scroll.ChangeView(scroll.HorizontalOffset - delta, null, null);
-        e.Handled = true;
-    }
 
     private void StripPressed(object sender, PointerRoutedEventArgs e)
     {

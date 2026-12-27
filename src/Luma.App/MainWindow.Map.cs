@@ -1255,6 +1255,7 @@ public sealed partial class MainWindow
 
         _ = RefreshMapFilmstripAsync();
         RenderDrawLayer();
+        ViewForExportChanged();
     }
 
     private void RenderOfflineHeatLayer(List<GeoMarker> visible, double scale, double ox, double oy)
@@ -1903,7 +1904,7 @@ public sealed partial class MainWindow
                 }
                 _ = RefreshMapFilmstripAsync();
                 RenderDrawLayer();
-                if (ExportOpen && ExportWhere.SelectedItem as string == WhereView) _ = RefreshExportCountAsync();
+                ViewForExportChanged();
             }
         }
         catch { }
@@ -1988,8 +1989,16 @@ public sealed partial class MainWindow
         stripCancellation?.Cancel();
         areaCountCancellation?.Cancel();
         mapSearchDebounceCts?.Cancel();
-        CancelDrawing();
+        // A shape being edited is kept; one half drawn is dropped.
+        if (drawMode == DrawMode.Edit) FinishShape(drawnArea);
+        else CancelDrawing();
         CloseExport();
+        // The gallery's chip stands for the shape on the map, so changes made here apply to it.
+        if (activeArea is not null && !Equals(activeArea, drawnArea))
+        {
+            activeArea = drawnArea;
+            _ = Guard(Refresh);
+        }
         SaveMapPreferencesToSettings();
         try { settings.Save(); } catch { }
         mapPinMode = false;

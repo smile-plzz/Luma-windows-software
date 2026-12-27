@@ -534,12 +534,12 @@
         </StackPanel>
        </StackPanel>
        <StackPanel x:Name="ExportListFolderPanel" Spacing="4">
-        <Button x:Name="ExportListFolderButton" Content="Choose where to save the files" HorizontalAlignment="Stretch" Click="ChooseListFolderClicked"/>
+        <Button x:Name="ExportListFolderButton" Content="Choose where to save the files" Style="{StaticResource LumaButton}" HorizontalAlignment="Stretch" Click="ChooseListFolderClicked"/>
         <TextBlock x:Name="ExportListFolderText" Opacity="0.72" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap" Visibility="Collapsed"/>
        </StackPanel>
        <CheckBox x:Name="ExportCopy" Content="Also copy photos and videos" Checked="ExportOptionChanged" Unchecked="ExportOptionChanged"/>
        <StackPanel x:Name="ExportCopyFolderPanel" Spacing="4" Visibility="Collapsed">
-        <Button x:Name="ExportCopyFolderButton" Content="Choose a folder for the copies" HorizontalAlignment="Stretch" Click="ChooseCopyFolderClicked"/>
+        <Button x:Name="ExportCopyFolderButton" Content="Choose a folder for the copies" Style="{StaticResource LumaButton}" HorizontalAlignment="Stretch" Click="ChooseCopyFolderClicked"/>
         <TextBlock x:Name="ExportCopyFolderText" Opacity="0.72" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap" Text="Originals are only read, never moved or changed."/>
        </StackPanel>
        <Button x:Name="ExportRunButton" Content="Export" AutomationProperties.Name="Start export" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="RunExportClicked"/>
@@ -661,7 +661,7 @@
        <ToggleButton x:Name="MapStripByPlace" Content="Place" AutomationProperties.Name="Group by place" Click="StripGroupClicked" FontSize="{StaticResource LumaTextCaption}" Padding="8,3"/>
       </StackPanel>
      </Grid>
-     <ListView x:Name="MapFilmstripList" Grid.Row="2" AutomationProperties.Name="Filmstrip" SelectionMode="Extended" IsMultiSelectCheckBoxEnabled="False" IsSynchronizedWithCurrentItem="False" SelectionChanged="StripSelectionChanged" ContainerContentChanging="StripContainerChanging" DoubleTapped="StripDoubleTapped" PreviewKeyDown="StripKeyDown" PointerWheelChanged="StripWheel" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+     <ListView x:Name="MapFilmstripList" Grid.Row="2" AutomationProperties.Name="Filmstrip" SelectionMode="Extended" IsMultiSelectCheckBoxEnabled="False" IsSynchronizedWithCurrentItem="False" SelectionChanged="StripSelectionChanged" ContainerContentChanging="StripContainerChanging" DoubleTapped="StripDoubleTapped" PreviewKeyDown="StripKeyDown" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
       <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" GroupHeaderPlacement="Top" AreStickyGroupHeadersEnabled="True"/></ItemsPanelTemplate></ListView.ItemsPanel>
       <ListView.GroupStyle><GroupStyle HidesIfEmpty="True">
        <GroupStyle.HeaderTemplate><DataTemplate>

@@ -192,6 +192,11 @@ public sealed partial class MainWindow
         if (wanted == WhereSelected) _ = RefreshExportCountAsync();
     }
 
+    private void ViewForExportChanged()
+    {
+        if (ExportOpen && ExportWhere.SelectedItem as string == WhereView) _ = RefreshExportCountAsync();
+    }
+
     private void AreaForExportChanged()
     {
         if (ExportOpen) SelectionForExportChanged();
@@ -245,7 +250,8 @@ public sealed partial class MainWindow
 
     private async Task RefreshExportCountAsync()
     {
-        if (!ExportOpen) return;
+        // A running export keeps the list it started with; counting again waits until it ends.
+        if (!ExportOpen || exporting) return;
         exportCountCancellation?.Cancel();
         var cancellation = exportCountCancellation = new();
         var ct = cancellation.Token;
@@ -381,7 +387,11 @@ public sealed partial class MainWindow
             exporting = false;
             ExportProgressPanel.Visibility = Visibility.Collapsed;
             ExportResult.Text = string.Join("\n", report);
+            // The panel scrolls; skipped files must not be left out of sight.
+            ExportResult.UpdateLayout();
+            ExportResult.StartBringIntoView();
             UpdateExportButton();
+            _ = RefreshExportCountAsync();
         }
     }
 }
