@@ -13,6 +13,17 @@ public sealed class WindowsThumbnailGenerator : IThumbnailGenerator, IPreviewCom
     /// <summary>Longest side of a saved preview, and the size above which one is encoded again.</summary>
     private const int LongestSide = 320, SmallBytes = 40 * 1024;
 
+    public bool CanDecode(string extension)
+    {
+        try
+        {
+            return BitmapDecoder.GetDecoderInformationEnumerator()
+                .Any(codec => codec.FileExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase));
+        }
+        // When Windows cannot say, do not hide a whole format.
+        catch (Exception) { return true; }
+    }
+
     public async Task<byte[]?> GenerateAsync(string path, int pixels, CancellationToken ct)
     {
         if (pixels is < 32 or > 1024) throw new ArgumentOutOfRangeException(nameof(pixels));
