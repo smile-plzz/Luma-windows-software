@@ -28,7 +28,7 @@ Honest summary of what Luma does today, current boundaries, and platform constra
 - **Recycle Bin dependency:** Delete operations delegate to Windows Shell Recycle Bin confirmation. Removable FAT32/exFAT drives or network shares where Windows does not support a Recycle Bin display Windows' permanent-delete warning prompt.
 
 ## Map Areas, Export & Town Names
-- **Mouse drawing not fully confirmed:** Drawing a freehand shape and dragging a corner with the mouse did not respond in automated testing. Drawing a rectangle with the mouse, drawing with the keyboard and moving corners with the arrow keys work.
+- **Dragging corners with the mouse not confirmed:** Moving corners with the arrow keys works. **Redraw** replaces the shape.
 - **Map filters stay on the map:** **Show in gallery** carries over the shape, the year and the photo or video choice, not the map's folder, favorite or search filters.
 - **Town names are approximate:** They are the nearest town in a bundled offline list (GeoNames, CC BY 4.0), not an address.
 - **Exports need a location:** Items without coordinates are not exported.
