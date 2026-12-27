@@ -155,7 +155,8 @@ public sealed partial class MainWindow
         UntaggedOnly: filterUntaggedOnly,
         MinLength: filterMinLength,
         HasGpsOnly: filterHasGpsOnly,
-        MapBounds: activeMapBounds);
+        MapBounds: activeMapBounds,
+        Area: activeArea);
 
     private readonly SemaphoreSlim galleryGate = new(1, 1);
     private long galleryRequestVersion;
@@ -375,6 +376,20 @@ public sealed partial class MainWindow
         if (filterUntaggedOnly) Add("Untagged only", () => { filterUntaggedOnly = false; UntaggedFilterToggle.IsChecked = false; });
         if (filterHasGpsOnly) Add("Has GPS", () => { filterHasGpsOnly = false; HasGpsFilterToggle.IsChecked = false; });
         if (activeMapBounds is not null) Add("Map area", () => activeMapBounds = null);
+        if (activeArea is not null)
+        {
+            var edit = new Button { Content = "Drawn area" };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit, "Edit the drawn area on the map");
+            ToolTipService.SetToolTip(edit, "Edit, redraw or clear the area on the map");
+            edit.Click += async (_, _) => await Guard(EditGalleryAreaAsync);
+            ActiveFilters.Children.Add(edit);
+            Add("", () => activeArea = null);
+            var remove = (Button)ActiveFilters.Children[^1];
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remove filter: drawn area");
+            ToolTipService.SetToolTip(remove, "Remove the drawn area filter");
+            remove.Content = "×";
+            remove.Margin = new Thickness(-3, 0, 0, 0);
+        }
 
         FilterBar.Visibility = FilterBadge.Visibility = ActiveFilters.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

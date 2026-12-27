@@ -62,7 +62,9 @@ public sealed record LibraryQuery(
     // Items still come back in display order.
     bool Backward = false,
     // Starts a forward page with the cursor's own item instead of the one after it.
-    bool Inclusive = false);
+    bool Inclusive = false,
+    // Only items inside a drawn shape, or within a distance of a place.
+    AreaShape? Area = null);
 
 public sealed record MonthBucket(string Month, long Count)
 {
@@ -145,6 +147,12 @@ public sealed partial class MediaCache
             });
         }
 
+        if (query.Area is { } area)
+        {
+            db.CreateFunction<double?, double?, bool>("luma_in_area",
+                (latitude, longitude) => latitude is double lat && longitude is double lon && area.Contains(lat, lon), isDeterministic: true);
+        }
+
         if (parsedYear != 0)
         {
             db.CreateFunction<long?, int>("luma_year", ticks =>
@@ -179,7 +187,7 @@ public sealed partial class MediaCache
         long? effectiveMaxLen = query.MaxLength is not null && parsed.MaxLength is not null
             ? Math.Min(query.MaxLength.Value, parsed.MaxLength.Value)
             : query.MaxLength ?? parsed.MaxLength;
-        var effectiveHasGps = query.HasGpsOnly || parsed.HasGps || query.MapBounds is not null;
+        var effectiveHasGps = query.HasGpsOnly || parsed.HasGps || query.MapBounds is not null || query.Area is not null;
 
         bool needAnn = includeAnnotations || effectiveFav || effectiveUntagged || query.FavoritesFirst
             || parsed.Text.Length > 0 || parsed.Tags.Count > 0 || parsed.NegTags.Count > 0;
@@ -328,6 +336,15 @@ public sealed partial class MediaCache
         else if (effectiveHasGps)
         {
             sb.Append(" AND (d.latitude IS NOT NULL AND d.longitude IS NOT NULL)");
+        }
+        if (query.Area is { } area)
+        {
+            // The box lets the index work; the function then applies the exact shape.
+            sb.Append(" AND d.latitude BETWEEN $areaSouth AND $areaNorth AND (($areaWest <= $areaEast AND d.longitude BETWEEN $areaWest AND $areaEast) OR ($areaWest > $areaEast AND (d.longitude >= $areaWest OR d.longitude <= $areaEast))) AND luma_in_area(d.latitude,d.longitude)=1");
+            cmd.Parameters.AddWithValue("$areaSouth", area.Bounds.MinLat);
+            cmd.Parameters.AddWithValue("$areaNorth", area.Bounds.MaxLat);
+            cmd.Parameters.AddWithValue("$areaWest", area.Bounds.MinLon);
+            cmd.Parameters.AddWithValue("$areaEast", area.Bounds.MaxLon);
         }
         if (parsed.AfterTicks is not null)
         {

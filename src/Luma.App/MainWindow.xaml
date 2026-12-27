@@ -373,6 +373,13 @@
         <ToggleButton x:Name="MapViewTrailBtn" Content="Trail" Click="MapViewModeClicked" Padding="8,4" FontSize="{StaticResource LumaTextCaption}" ToolTipService.ToolTip="Chronological travel path"/>
        </StackPanel>
       </Border>
+      <DropDownButton x:Name="MapDrawButton" Content="Draw" AutomationProperties.Name="Draw an area" Background="{ThemeResource LumaControl}" ToolTipService.ToolTip="Draw an area to show, export or copy only what is inside it">
+       <DropDownButton.Flyout><MenuFlyout>
+        <MenuFlyoutItem Text="Rectangle" Click="DrawRectangleClicked"/>
+        <MenuFlyoutItem Text="Freehand" Click="DrawFreehandClicked"/>
+       </MenuFlyout></DropDownButton.Flyout>
+      </DropDownButton>
+      <Button x:Name="MapExportButton" Content="Export" AutomationProperties.Name="Export map data" Click="OpenExportClicked" Background="{ThemeResource LumaControl}"/>
       <Button x:Name="MapFiltersButton" Content="Filters" AutomationProperties.Name="Map filters" Background="{ThemeResource LumaControl}">
        <Button.Flyout>
         <Flyout x:Name="MapFiltersFlyout">
@@ -475,6 +482,77 @@
     <!-- Full-Bleed Lazy WebView2 Host -->
     <Grid x:Name="MapWebHost" Visibility="Collapsed" Margin="0"/>
 
+    <!-- Drawing surface over either map. It takes input only while drawing or editing a shape. -->
+    <local:CursorHost x:Name="MapDrawHost" IsHitTestVisible="False" IsTabStop="False" AutomationProperties.Name="Map drawing surface" KeyDown="MapDrawKeyDown">
+     <Canvas x:Name="MapDrawLayer" Background="Transparent" SizeChanged="MapDrawSizeChanged" PointerPressed="MapDrawPressed" PointerMoved="MapDrawMoved" PointerReleased="MapDrawReleased" PointerCaptureLost="MapDrawCaptureLost" PointerWheelChanged="MapDrawWheel"/>
+     <Canvas x:Name="MapHandleLayer"/>
+    </local:CursorHost>
+    <Border x:Name="MapShapeBar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12,58,12,0" Padding="10,6" Visibility="Collapsed" Background="{ThemeResource LumaElevatedSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" CornerRadius="{StaticResource LumaRadiusMedium}" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,16">
+     <StackPanel Orientation="Horizontal" Spacing="6">
+      <TextBlock x:Name="MapShapeText" VerticalAlignment="Center" Margin="2,0,6,0" MaxWidth="420" TextWrapping="Wrap" FontSize="{StaticResource LumaTextCaption}" AutomationProperties.LiveSetting="Polite"/>
+      <Button x:Name="MapShapeShowButton" Content="Show in gallery" Click="ShowAreaClicked" Style="{StaticResource AccentButtonStyle}" FontSize="{StaticResource LumaTextCaption}"/>
+      <Button x:Name="MapShapeExportButton" Content="Export" AutomationProperties.Name="Export this area" Click="ExportAreaClicked" FontSize="{StaticResource LumaTextCaption}"/>
+      <Button x:Name="MapShapeEditButton" Content="Edit" AutomationProperties.Name="Edit area" Click="EditAreaClicked" FontSize="{StaticResource LumaTextCaption}"/>
+      <Button x:Name="MapShapeRedrawButton" Content="Redraw" AutomationProperties.Name="Redraw area" Click="RedrawAreaClicked" FontSize="{StaticResource LumaTextCaption}"/>
+      <Button x:Name="MapShapeClearButton" Content="Clear" AutomationProperties.Name="Clear area" Click="ClearAreaClicked" FontSize="{StaticResource LumaTextCaption}"/>
+      <Button x:Name="MapShapeDoneButton" Content="Done" Click="FinishDrawingClicked" Visibility="Collapsed" Style="{StaticResource AccentButtonStyle}" FontSize="{StaticResource LumaTextCaption}"/>
+      <Button x:Name="MapShapeCancelButton" Content="Cancel" AutomationProperties.Name="Cancel drawing" Click="CancelDrawingClicked" Visibility="Collapsed" FontSize="{StaticResource LumaTextCaption}"/>
+     </StackPanel>
+    </Border>
+
+    <Border x:Name="MapExportPanel" Grid.Column="1" Width="340" Visibility="Collapsed" Background="{ThemeResource LumaSidebar}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1,0,0,0">
+     <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel Padding="14,12" Spacing="10">
+       <Grid ColumnSpacing="8">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock Text="Export" FontSize="{StaticResource LumaTextBody}" FontWeight="SemiBold" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2"/>
+        <Button x:Name="ExportCloseButton" Grid.Column="1" Click="CloseExportClicked" Padding="6,4" AutomationProperties.Name="Close export" ToolTipService.ToolTip="Close export (Esc)"><FontIcon Glyph="&#xE711;" FontSize="{StaticResource LumaTextCaption}"/></Button>
+       </Grid>
+       <ComboBox x:Name="ExportWhen" Header="When" HorizontalAlignment="Stretch" SelectionChanged="ExportWhenChanged">
+        <x:String>All dates</x:String><x:String>Year</x:String><x:String>Month</x:String><x:String>Trip</x:String><x:String>Custom</x:String>
+       </ComboBox>
+       <ComboBox x:Name="ExportWhenValue" AutomationProperties.Name="Which year, month or trip" HorizontalAlignment="Stretch" Visibility="Collapsed" SelectionChanged="ExportScopeChanged"/>
+       <StackPanel x:Name="ExportCustomDates" Spacing="6" Visibility="Collapsed">
+        <CalendarDatePicker x:Name="ExportFrom" Header="From" HorizontalAlignment="Stretch" DateChanged="ExportDateChanged"/>
+        <CalendarDatePicker x:Name="ExportTo" Header="To" HorizontalAlignment="Stretch" DateChanged="ExportDateChanged"/>
+       </StackPanel>
+       <ComboBox x:Name="ExportWhere" Header="Where" HorizontalAlignment="Stretch" SelectionChanged="ExportWhereChanged"/>
+       <StackPanel x:Name="ExportPlacePanel" Spacing="6" Visibility="Collapsed">
+        <AutoSuggestBox x:Name="ExportPlaceBox" PlaceholderText="Type a town or a saved place" AutomationProperties.Name="Place name" TextChanged="ExportPlaceTextChanged" SuggestionChosen="ExportPlaceChosen" QuerySubmitted="ExportPlaceSubmitted"/>
+        <ComboBox x:Name="ExportRadius" Header="Distance from the town" HorizontalAlignment="Stretch" SelectedIndex="1" SelectionChanged="ExportScopeChanged">
+         <x:String>10 km</x:String><x:String>25 km</x:String><x:String>50 km</x:String><x:String>100 km</x:String>
+        </ComboBox>
+       </StackPanel>
+       <TextBlock x:Name="ExportCount" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+       <TextBlock x:Name="ExportNote" Opacity="0.72" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap"/>
+       <StackPanel Spacing="0">
+        <TextBlock Text="File formats" FontSize="{StaticResource LumaTextCaption}" Opacity="0.72"/>
+        <StackPanel Orientation="Horizontal">
+         <CheckBox x:Name="ExportCsv" Content="CSV" IsChecked="True" MinWidth="84" Checked="ExportOptionChanged" Unchecked="ExportOptionChanged"/>
+         <CheckBox x:Name="ExportGeoJson" Content="GeoJSON" MinWidth="96" Checked="ExportOptionChanged" Unchecked="ExportOptionChanged"/>
+         <CheckBox x:Name="ExportKml" Content="KML" MinWidth="72" Checked="ExportOptionChanged" Unchecked="ExportOptionChanged"/>
+        </StackPanel>
+       </StackPanel>
+       <StackPanel x:Name="ExportListFolderPanel" Spacing="4">
+        <Button x:Name="ExportListFolderButton" Content="Choose where to save the files" HorizontalAlignment="Stretch" Click="ChooseListFolderClicked"/>
+        <TextBlock x:Name="ExportListFolderText" Opacity="0.72" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap" Visibility="Collapsed"/>
+       </StackPanel>
+       <CheckBox x:Name="ExportCopy" Content="Also copy photos and videos" Checked="ExportOptionChanged" Unchecked="ExportOptionChanged"/>
+       <StackPanel x:Name="ExportCopyFolderPanel" Spacing="4" Visibility="Collapsed">
+        <Button x:Name="ExportCopyFolderButton" Content="Choose a folder for the copies" HorizontalAlignment="Stretch" Click="ChooseCopyFolderClicked"/>
+        <TextBlock x:Name="ExportCopyFolderText" Opacity="0.72" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap" Text="Originals are only read, never moved or changed."/>
+       </StackPanel>
+       <Button x:Name="ExportRunButton" Content="Export" AutomationProperties.Name="Start export" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" IsEnabled="False" Click="RunExportClicked"/>
+       <StackPanel x:Name="ExportProgressPanel" Spacing="6" Visibility="Collapsed">
+        <ProgressBar x:Name="ExportProgress" Maximum="1" AutomationProperties.Name="Export progress"/>
+        <Button x:Name="ExportCancelButton" Content="Cancel export" Click="CancelExportClicked" HorizontalAlignment="Stretch"/>
+       </StackPanel>
+       <TextBlock x:Name="ExportResult" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="{StaticResource LumaTextCaption}" AutomationProperties.LiveSetting="Polite"/>
+       <TextBlock Text="Town names come from GeoNames (geonames.org), CC BY 4.0, and are looked up on this PC." Opacity="0.55" FontSize="{StaticResource LumaTextCaption}" TextWrapping="Wrap"/>
+      </StackPanel>
+     </ScrollViewer>
+    </Border>
+
     <!-- Right Collapsible Drawer: Places | Clusters | Place Tags | Unlocated (Collapsed by Default) -->
     <Border x:Name="MapDrawerPanel" Grid.Column="1" Width="340" Visibility="Collapsed" Background="{ThemeResource LumaSidebar}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1,0,0,0" Padding="12" Shadow="{StaticResource FloatingPillShadow}" Translation="0,0,16">
      <Grid RowSpacing="8">
@@ -567,23 +645,42 @@
    </Grid>
 
    <!-- Optional Collapsible Viewport Filmstrip Bar (Collapsed by Default) -->
-   <Border x:Name="MapFilmstripBar" Grid.Row="2" Height="110" Visibility="Collapsed" Background="{ThemeResource LumaSidebar}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="0,1,0,0" Padding="12,6">
+   <Border x:Name="MapFilmstripBar" Grid.Row="2" Height="240" Visibility="Collapsed" Background="{ThemeResource LumaSidebar}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="0,1,0,0" Padding="12,0,12,6">
     <Grid RowSpacing="4">
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <TextBlock x:Name="MapFilmstripHeader" Text="Visible in map area" FontSize="{StaticResource LumaTextCaption}" Opacity="0.65"/>
-     <ListView x:Name="MapFilmstripList" Grid.Row="1" IsItemClickEnabled="True" SelectionMode="None" ItemClick="MapFilmstripItemClicked" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-      <ListView.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ListView.ItemsPanel>
-      <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Setter Property="MinWidth" Value="0"/></Style></ListView.ItemContainerStyle>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <local:CursorHost x:Name="MapStripGrip" Height="10" HorizontalAlignment="Stretch" Background="Transparent" UseSystemFocusVisuals="True" AutomationProperties.Name="Filmstrip height. Use up and down arrows." ToolTipService.ToolTip="Drag to resize the filmstrip">
+      <Border Width="48" Height="4" CornerRadius="2" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{ThemeResource LumaCardHoverBorder}"/>
+     </local:CursorHost>
+     <Grid Grid.Row="1" ColumnSpacing="10">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="MapFilmstripHeader" Text="Visible on map" FontSize="{StaticResource LumaTextCaption}" Opacity="0.72" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <Button x:Name="MapStripExportButton" Grid.Column="1" Content="Export selected" Click="ExportSelectedClicked" Visibility="Collapsed" FontSize="{StaticResource LumaTextCaption}" Padding="8,3"/>
+      <TextBlock Grid.Column="2" Text="Group by" FontSize="{StaticResource LumaTextCaption}" Opacity="0.72" VerticalAlignment="Center"/>
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+       <ToggleButton x:Name="MapStripByDay" Content="Day" AutomationProperties.Name="Group by day" IsChecked="True" Click="StripGroupClicked" FontSize="{StaticResource LumaTextCaption}" Padding="8,3"/>
+       <ToggleButton x:Name="MapStripByPlace" Content="Place" AutomationProperties.Name="Group by place" Click="StripGroupClicked" FontSize="{StaticResource LumaTextCaption}" Padding="8,3"/>
+      </StackPanel>
+     </Grid>
+     <ListView x:Name="MapFilmstripList" Grid.Row="2" AutomationProperties.Name="Filmstrip" SelectionMode="Extended" IsMultiSelectCheckBoxEnabled="False" IsSynchronizedWithCurrentItem="False" SelectionChanged="StripSelectionChanged" ContainerContentChanging="StripContainerChanging" DoubleTapped="StripDoubleTapped" PreviewKeyDown="StripKeyDown" PointerWheelChanged="StripWheel" ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+      <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" GroupHeaderPlacement="Top" AreStickyGroupHeadersEnabled="True"/></ItemsPanelTemplate></ListView.ItemsPanel>
+      <ListView.GroupStyle><GroupStyle HidesIfEmpty="True">
+       <GroupStyle.HeaderTemplate><DataTemplate>
+        <TextBlock Text="{Binding Title}" FontSize="{StaticResource LumaTextCaption}" FontWeight="SemiBold" Margin="4,0,4,2" AutomationProperties.HeadingLevel="Level3"/>
+       </DataTemplate></GroupStyle.HeaderTemplate>
+       <GroupStyle.HeaderContainerStyle><Style TargetType="ListViewHeaderItem"><Setter Property="MinHeight" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/></Style></GroupStyle.HeaderContainerStyle>
+      </GroupStyle></ListView.GroupStyle>
+      <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="VerticalContentAlignment" Value="Top"/></Style></ListView.ItemContainerStyle>
       <ListView.ItemTemplate><DataTemplate>
-       <Border Width="108" Height="74" CornerRadius="{StaticResource LumaRadiusMedium}" Background="{ThemeResource LumaCardSurface}" BorderBrush="{ThemeResource LumaCardBorder}" BorderThickness="1" ToolTipService.ToolTip="{Binding Tooltip}">
-        <Grid CornerRadius="{StaticResource LumaRadiusMedium}">
+       <StackPanel Width="{Binding Metrics.Width}" Spacing="1" Background="Transparent" PointerEntered="StripTileEntered" PointerExited="StripTileExited" ToolTipService.ToolTip="{Binding Tooltip}">
+        <Grid Height="{Binding Metrics.ImageHeight}" CornerRadius="{StaticResource LumaRadiusMedium}" Background="{ThemeResource LumaCardSurface}">
          <FontIcon Glyph="&#xEB9F;" Opacity="0.22" FontSize="{StaticResource LumaTextTitle}"/>
          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
-         <Border VerticalAlignment="Bottom" Background="#A6000000" Padding="5,2">
-          <TextBlock Text="{Binding Label}" Foreground="White" FontSize="{StaticResource LumaTextCaption}" TextTrimming="CharacterEllipsis"/>
-         </Border>
+         <FontIcon Glyph="&#xE768;" FontSize="{StaticResource LumaTextTitle}" Foreground="White" Visibility="{Binding VideoVisibility}"/>
+         <Border BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="3" CornerRadius="{StaticResource LumaRadiusMedium}" Visibility="{Binding MarkVisibility}"/>
         </Grid>
-       </Border>
+        <TextBlock Text="{Binding DateText}" FontSize="{StaticResource LumaTextCaption}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="{Binding Place}" FontSize="{StaticResource LumaTextCaption}" Opacity="0.72" TextTrimming="CharacterEllipsis"/>
+       </StackPanel>
       </DataTemplate></ListView.ItemTemplate>
      </ListView>
     </Grid>

@@ -104,7 +104,7 @@ public sealed partial class MainWindow
         filterMinLength = null; MinSizeFilterBox.SelectedIndex = 0;
         filterUntaggedOnly = false; UntaggedFilterToggle.IsChecked = false;
         filterHasGpsOnly = false; HasGpsFilterToggle.IsChecked = false;
-        activeMapBounds = null; FilterFromDate.Date = null; FilterToDate.Date = null; TagFilterBox.SelectedItem = null;
+        activeMapBounds = null; activeArea = null; FilterFromDate.Date = null; FilterToDate.Date = null; TagFilterBox.SelectedItem = null;
         settings.CommonOnly = false; CommonToggle.IsChecked = false;
         settings.IncludeDescendants = true; RecursiveToggle.IsChecked = true;
         ClearDateRange();

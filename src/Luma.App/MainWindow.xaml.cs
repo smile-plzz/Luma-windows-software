@@ -223,6 +223,8 @@ public sealed partial class MainWindow : Window
         searchCancellation?.Cancel();
         preparationCancellation?.Cancel();
         mapBackfillCts?.Cancel();
+        exportRunCancellation?.Cancel();
+        stripCancellation?.Cancel();
         limitTimer.Stop();
         upkeepCancellation?.Cancel();
         try { Task.WaitAll(SnapshotCacheTasks(), TimeSpan.FromSeconds(2)); } catch (Exception) { /* Pending work must finish before releasing cache ownership. */ }
@@ -749,12 +751,14 @@ var found = (await catalog.SourceCountsAsync()).Values.Sum() - before;
         if (!ready || IsUiLocked || PageOpen || Welcome.Visibility == Visibility.Visible || Palette.Visibility == Visibility.Visible || activeDialogs > 0 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox) return false;
         e.Handled = true; return true;
     }
-    private async void CopyShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await ClipboardAction(() => Copy(false)); }
-    private async void CutShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await ClipboardAction(() => Copy(true)); }
-    private async void PasteShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await Guard(Paste, true); }
-    private async void DeleteShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await Guard(Delete, true); }
-    private async void RenameShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) await Guard(Rename, true); }
-    private void SelectShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleShortcut(e)) { SelectLoaded(sender, new RoutedEventArgs()); if (total > cards.Count) Notify($"{Items(cards.Count)} loaded so far are selected.", action: new($"Select all {total:N0}", () => { SelectAllMatching(sender, new RoutedEventArgs()); return Task.CompletedTask; })); } }
+    // Keys that act on the gallery's pictures must not reach it while the map covers it.
+    private bool HandleItemShortcut(KeyboardAcceleratorInvokedEventArgs e) => MapOverlay.Visibility != Visibility.Visible && HandleShortcut(e);
+    private async void CopyShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleItemShortcut(e)) await ClipboardAction(() => Copy(false)); }
+    private async void CutShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleItemShortcut(e)) await ClipboardAction(() => Copy(true)); }
+    private async void PasteShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleItemShortcut(e)) await Guard(Paste, true); }
+    private async void DeleteShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleItemShortcut(e)) await Guard(Delete, true); }
+    private async void RenameShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleItemShortcut(e)) await Guard(Rename, true); }
+    private void SelectShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e) { if (HandleItemShortcut(e)) { SelectLoaded(sender, new RoutedEventArgs()); if (total > cards.Count) Notify($"{Items(cards.Count)} loaded so far are selected.", action: new($"Select all {total:N0}", () => { SelectAllMatching(sender, new RoutedEventArgs()); return Task.CompletedTask; })); } }
     private void SearchShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
         if (HandleShortcut(e)) { SearchBox.Focus(FocusState.Programmatic); SearchBox.SelectAll(); }
@@ -770,11 +774,11 @@ var found = (await catalog.SourceCountsAsync()).Values.Sum() - before;
     }
     private async void ScrollTopShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (HandleShortcut(e)) await Guard(GoToStart);
+        if (HandleItemShortcut(e)) await Guard(GoToStart);
     }
     private async void ScrollBottomShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (HandleShortcut(e)) await Guard(GoToEnd);
+        if (HandleItemShortcut(e)) await Guard(GoToEnd);
     }
     private async void HelpShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
@@ -788,7 +792,7 @@ var found = (await catalog.SourceCountsAsync()).Values.Sum() - before;
     }
     private async void OpenShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
-        if (HandleShortcut(e)) await Guard(Open);
+        if (HandleItemShortcut(e)) await Guard(Open);
     }
     private async void EscapeShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs e)
     {
@@ -805,7 +809,15 @@ var found = (await catalog.SourceCountsAsync()).Values.Sum() - before;
         }
         else if (MapOverlay.Visibility == Visibility.Visible)
         {
-            if (mapPinMode)
+            if (drawMode != DrawMode.None)
+            {
+                CancelDrawing();
+            }
+            else if (ExportOpen)
+            {
+                CloseExport();
+            }
+            else if (mapPinMode)
             {
                 mapPinMode = false;
                 MapPinModeToggle.IsChecked = false;
