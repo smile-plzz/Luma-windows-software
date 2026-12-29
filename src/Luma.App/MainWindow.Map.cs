@@ -267,6 +267,8 @@ public sealed partial class MainWindow
     {
         ApplySavedMapSettingsToUi();
         pendingMapFocus = focusCoords;
+        // Pages are drawn above the map, so an open one would cover half of it.
+        ClosePages();
         var mapWasVisible = MapOverlay.Visibility == Visibility.Visible;
         MapOverlay.Visibility = Visibility.Visible;
         if (!mapWasVisible) AnimatePanelEntrance(MapOverlay, 0f, 8f, 160);
