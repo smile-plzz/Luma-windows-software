@@ -28,6 +28,8 @@ public sealed partial class MainWindow
     private async Task OpenPage(string page)
     {
         if (PageOpen && pages[^1] == page) { await RenderPage(true); return; }
+        // A page can arrive while the map is up (a duplicate scan finishing, for one).
+        LeaveMap();
         pages.Add(page);
         await RenderPage(false);
         MainCanvas.Visibility = Visibility.Collapsed;
